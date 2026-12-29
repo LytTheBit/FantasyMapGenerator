@@ -15,6 +15,7 @@ button{font-size:18px;min-width:36px;height:34px;cursor:pointer}
 <script>
 const M = __INFO__;
 const c = document.getElementById("c"), g = c.getContext("2d");
+const dpr = () => window.devicePixelRatio || 1;
 const cache = new Map();
 let s = 1, ox = 0, oy = 0, last = null;
 
@@ -62,17 +63,23 @@ function draw() {
   document.getElementById("info").textContent =
     "Zoom " + Math.round(s * 100) + "% - wheel to zoom, drag to move";
 }
-function resize() { c.width = innerWidth; c.height = innerHeight; fit(); }
+function resize() {
+  const r = window.devicePixelRatio || 1;
+  c.width = Math.round(innerWidth * r); c.height = Math.round(innerHeight * r);
+  c.style.width = innerWidth + "px"; c.style.height = innerHeight + "px";
+  fit();
+}
 c.addEventListener("wheel", e => {
-  e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY);
+  e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX * dpr(), e.clientY * dpr());
 }, {passive: false});
 c.addEventListener("pointerdown", e => { last = e; c.setPointerCapture(e.pointerId); });
 c.addEventListener("pointermove", e => {
   if (!last) return;
-  ox += e.clientX - last.clientX; oy += e.clientY - last.clientY; last = e; draw();
+  ox += (e.clientX - last.clientX) * dpr(); oy += (e.clientY - last.clientY) * dpr();
+  last = e; draw();
 });
 c.addEventListener("pointerup", () => last = null);
-c.addEventListener("dblclick", e => zoom(2, e.clientX, e.clientY));
+c.addEventListener("dblclick", e => zoom(2, e.clientX * dpr(), e.clientY * dpr()));
 document.getElementById("in").onclick = () => zoom(1.5);
 document.getElementById("out").onclick = () => zoom(1 / 1.5);
 document.getElementById("fit").onclick = fit;

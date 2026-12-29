@@ -29,6 +29,7 @@ class Detail:
         self.cfg = cfg
         land, lakes = world["land"], world["lakes"]
         self.h, self.w = land.shape
+        self.sea_temp = world["temp"].astype(np.float32)
         self.land = blur(land, 0.9)
         # how far the warped coast can reach: used to skip open-sea tiles safely
         reach = int(2 * (10 * cfg["coast_roughness"] + 2)) + 1
@@ -95,7 +96,7 @@ def render_tile(job):
     # fast path for open sea
     probe = sample(detail.reach, x[::16, ::16], y[::16, ::16])
     lat = 90 - y / detail.h * 180
-    if probe.max() < 0.01 and np.abs(lat).max() < 55:
+    if probe.max() < 0.01 and sample(detail.sea_temp, x[::16, ::16], y[::16, ::16]).min() > -8:
         rgb = paint(textures, np.full(x.shape, ID["ocean"]), ix, iy)
         to_image(rgb[MARGIN:-MARGIN, MARGIN:-MARGIN]).save(path, quality=88)
         return
@@ -104,6 +105,9 @@ def render_tile(job):
     c = detail.climate(x, y, px)
     biomes = classify(land, elev, c["temp"], c["moist"], c["summer_dry"],
                       c["winter_wet"])
+    ice_noise = fbm(x, y, detail.w, detail.w * 0.02, cfg["seed"] + 10, 7, 2 * px)
+    frozen = sample(detail.sea_temp, x, y) + (ice_noise - 0.5) * 7 < -15
+    biomes[~land] = np.where(frozen[~land], ID["ice"], ID["ocean"])
 
     rivers = Image.new("L", (size, size))
     draw_rivers(ImageDraw.Draw(rivers), segs, major, scale, detail.w, x0, y0,
