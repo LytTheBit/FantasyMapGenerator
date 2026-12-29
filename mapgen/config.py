@@ -12,3 +12,8 @@ def load_config(path="config.json"):
         if cfg.get(key):
             cfg[key] = str(path.parent / cfg[key])
     return cfg
+
+
+def output_folder(cfg):
+    """output/Output <input file name>, so that every mask keeps its own results."""
+    return Path(cfg["output_dir"]) / f"Output {Path(cfg['land_mask']).stem}"

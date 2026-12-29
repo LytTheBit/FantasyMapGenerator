@@ -118,6 +118,8 @@ def decorate(img, cfg):
         for lon in range(-150, 180, 30):
             x = (lon + 180) / 360 * w
             d.line([x, 0, x, h], fill=(30, 30, 30, 60))
+            d.text((x + 3, 4), f"{abs(lon)}{'E' if lon > 0 else 'W' if lon < 0 else ''}",
+                   fill=(20, 20, 20, 220))
         for lat in range(-60, 90, 30):
             y = (90 - lat) / 180 * h
             d.line([0, y, w, y], fill=(30, 30, 30, 90 if lat == 0 else 60))

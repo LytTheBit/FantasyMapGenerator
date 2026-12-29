@@ -7,6 +7,7 @@ from scipy.ndimage import binary_dilation
 
 from .biomes import ID, classify
 from .climate import climate
+from .config import output_folder
 from .hydrology import accumulate, find_lakes, flood, segments
 from .noise import fbm
 from .render import render_world
@@ -55,7 +56,7 @@ def build_world(cfg, width=None, log=print):
 
 def generate_world(cfg, width=None, out=None, log=print):
     world = build_world(cfg, width, log)
-    out = Path(out or cfg["output_dir"])
+    out = Path(out or output_folder(cfg))
     out.mkdir(parents=True, exist_ok=True)
     log("Rendering layers...")
     render_world(world, cfg, load_textures(cfg["texture_dir"]), out)

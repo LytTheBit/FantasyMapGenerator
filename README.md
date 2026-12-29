@@ -30,7 +30,11 @@ python generate.py --region -15 40 45 75       # only a region (lon_min lat_min 
 python generate.py --region 0 40 15 50 --scale 30
 ```
 
-World layers are saved in `output/`. Detailed maps go to `output/detail/<name>/`: open `viewer.html` (it needs internet access to load Leaflet).
+Results are saved in `output/Output <mask name>/`. Detailed maps go to its `detail/<name>/` folder: double-click `viewer.html` to open it in a browser (wheel or +/- to zoom, drag to move).
+
+Inside `tiles/`, the folders are `zoom level/column/row.jpg`: level 0 is the whole map in one image, each following level doubles the resolution. The viewer picks them for you.
+
+The region numbers are degrees of longitude and latitude: read them on the grid of `combined.png`.
 
 Start with a region: the whole planet at x10 is a 16000x8000 image and takes several minutes.
 

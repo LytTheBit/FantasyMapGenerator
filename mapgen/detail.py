@@ -10,11 +10,13 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import binary_dilation, maximum_filter
 
 from .biomes import ID, classify, refine
+from .config import output_folder
 from .hydrology import accumulate, flood, segments
 from .noise import fbm
 from .render import COAST, draw_icons, draw_rivers, hillshade, to_image
 from .textures import load_textures, paint
 from .util import blur, extend_over_sea, sample
+from .viewer import VIEWER
 
 TILE = 512
 MARGIN = 32
@@ -158,23 +160,6 @@ def build_pyramid(folder, max_zoom, cols, rows):
                     folder / str(z) / str(tx) / f"{ty}.jpg", quality=88)
 
 
-VIEWER = """<!doctype html>
-<html><head><meta charset="utf-8"><title>Fantasy map</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<style>html,body,#map{height:100%;margin:0;background:#141420}</style></head>
-<body><div id="map"></div><script>
-const info = __INFO__;
-const map = L.map("map", {crs: L.CRS.Simple, minZoom: 0, maxZoom: info.maxZoom + 2});
-const bounds = L.latLngBounds(map.unproject([0, info.height], info.maxZoom),
-                              map.unproject([info.width, 0], info.maxZoom));
-L.tileLayer("tiles/{z}/{x}/{y}.jpg", {tileSize: info.tile, noWrap: true,
-  maxNativeZoom: info.maxZoom, maxZoom: info.maxZoom + 2, bounds: bounds}).addTo(map);
-map.fitBounds(bounds);
-</script></body></html>
-"""
-
-
 def generate_detail(world, cfg, region=None, scale=None, workers=None, log=print):
     """region = (lon_min, lat_min, lon_max, lat_max), or None for the planet."""
     scale = scale or cfg["detail_scale"]
@@ -194,7 +179,7 @@ def generate_detail(world, cfg, region=None, scale=None, workers=None, log=print
     cols, rows = math.ceil(width / TILE), math.ceil(height / TILE)
     max_zoom = max(0, math.ceil(math.log2(max(width, height) / TILE)))
 
-    folder = Path(cfg["output_dir"]) / "detail" / name
+    folder = output_folder(cfg) / "detail" / name
     shutil.rmtree(folder, ignore_errors=True)
     tiles = folder / "tiles"
     jobs = []
