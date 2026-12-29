@@ -6,34 +6,28 @@
   "output_dir": "output",
   "texture_dir": "textures",
 
-  "random_mountains": 0.8,
-  "terrain_roughness": 0.35,
+  "plates": 14,
+  "tectonic_strength": 1.0,
+  "hills": 0.35,
+  "erosion": 1.0,
 
   "equator_temp": 30,
   "pole_temp": -25,
   "lapse_rate": 35,
-
+  "season_shift": 10,
+  "ocean_currents": 1.0,
   "rainfall": 1.0,
   "moisture_reach": 0.2,
 
   "river_threshold": 0.0003,
-  "icons": true,
+  "lake_depth": 0.02,
 
-  "colors": {
-    "ocean": [52, 92, 138],
-    "shallows": [96, 145, 180],
-    "ice": [236, 241, 244],
-    "tundra": [162, 165, 141],
-    "taiga": [72, 105, 82],
-    "steppe": [180, 170, 112],
-    "grassland": [142, 170, 90],
-    "forest": [82, 134, 68],
-    "desert": [222, 194, 132],
-    "savanna": [187, 171, 88],
-    "jungle": [38, 105, 60],
-    "mountain": [132, 116, 100],
-    "snow": [245, 245, 247],
-    "river": [70, 125, 170],
-    "coast": [60, 55, 45]
-  }
+  "icons": true,
+  "grid": true,
+  "legend": true,
+
+  "detail_scale": 10,
+  "hydro_scale": 2,
+  "coast_roughness": 1.0,
+  "minor_river_ratio": 0.08
 }

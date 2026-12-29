@@ -1,53 +1,76 @@
 # Fantasy Map Generator
 
-Turns a black and white mask (black = land, white = sea) into a textured fantasy world map with several data layers.
+Turns a black and white mask (black = land, white = sea) into a fantasy planet: plate tectonics, seasonal climate, rivers, lakes, biomes and a zoomable detailed map.
 
-![Example output](example/combined.png)
+![World map](example/world.png)
 
-## Quick start
+Detailed generation of one region:
+
+![Detail](example/detail.png)
+
+## Install
+
+Python 3.9 or newer.
 
 ```bash
 pip install -r requirements.txt
-python generate_map.py
 ```
 
-This renders the bundled `example/mask.png`. To use your own map, point `land_mask` in `config.json` to your file, or run `python generate_map.py other_config.json`.
+The graphical interface also needs Tkinter (included in the Windows and macOS installers from python.org; on Debian/Ubuntu: `sudo apt install python3-tk`).
 
-The mask is read as a whole planet: north pole at the top, south pole at the bottom, east and west edges connected. A 2:1 ratio works best.
+## Use
 
-## Output layers (`output/`)
+Set `land_mask` in `config.json` to your image (2:1 ratio, north pole at the top), then:
 
-| File | Content |
+```bash
+python gui.py                                  # sliders and preview
+python generate.py                             # world map only
+python generate.py --detail                    # whole planet, x10, zoomable
+python generate.py --region -15 40 45 75       # only a region (lon_min lat_min lon_max lat_max)
+python generate.py --region 0 40 15 50 --scale 30
+```
+
+World layers are saved in `output/`. Detailed maps go to `output/detail/<name>/`: open `viewer.html` (it needs internet access to load Leaflet).
+
+Start with a region: the whole planet at x10 is a 16000x8000 image and takes several minutes.
+
+## Layout
+
+| File | Role |
 |---|---|
-| `elevation.png` | Grayscale heightmap |
-| `temperature.png` | Mean annual temperature |
-| `moisture.png` | Moisture index |
-| `biomes.png` | Flat biome colors |
-| `geography.png` | Relief and rivers |
-| `combined.png` | Biomes, relief, rivers, coasts and icons |
+| `mapgen/terrain.py` | Plate tectonics and elevation |
+| `mapgen/climate.py` | Winds, currents, July and January climate |
+| `mapgen/hydrology.py` | Drainage, lakes, river paths |
+| `mapgen/biomes.py` | Biomes and sub-biomes |
+| `mapgen/textures.py` | Procedural textures |
+| `mapgen/render.py` | World layers, icons, legend, grid |
+| `mapgen/world.py` | World pipeline and erosion |
+| `mapgen/detail.py` | Tiles, minor rivers, viewer |
 
-## Configuration
-
-Paths are relative to the config file.
+## Main settings
 
 | Key | Effect |
 |---|---|
-| `seed` | Different terrain and climate details, same coastlines |
-| `width` | Output width in pixels (height follows the mask ratio) |
-| `mountain_mask` | Optional mask with mountain ranges drawn in black |
-| `random_mountains`, `terrain_roughness` | Amount of relief |
-| `equator_temp`, `pole_temp` | Temperature range in °C |
-| `lapse_rate` | How fast temperature drops with elevation |
-| `rainfall` | Global moisture multiplier |
-| `moisture_reach` | How far humid air travels inland |
-| `river_threshold` | Lower values give more rivers |
-| `icons` | Draw mountain and tree icons |
-| `colors` | Palette |
+| `seed` | A different world with the same coastlines |
+| `plates`, `tectonic_strength`, `hills` | Relief |
+| `mountain_mask` | Optional mask with your own mountain ranges in black |
+| `erosion` | Depth of river valleys |
+| `season_shift` | How far wind bands move between seasons |
+| `ocean_currents` | Strength of warm and cold coastal currents |
+| `moisture_reach`, `rainfall` | Moisture |
+| `river_threshold`, `minor_river_ratio` | Lower values give more rivers |
+| `lake_depth` | Lower values give more lakes |
+| `detail_scale`, `coast_roughness` | Detailed generation |
+| `hydro_scale` | Resolution of minor rivers (higher is slower) |
 
-## Custom textures
+## Textures
 
-Put seamless images in `textures/`, named after the biomes: `ice.png`, `tundra.png`, `taiga.png`, `steppe.png`, `grassland.png`, `forest.png`, `desert.png`, `savanna.png`, `jungle.png`, `mountain.png`, `snow.png`, `ocean.png`, `shallows.png`. They only affect `combined.png`.
+Missing textures are created in `textures/` on the first run. Replace any PNG with your own seamless 256x256 image; delete it to get the default back.
 
 ## Limitations
 
-The climate is a plausible approximation, not a simulation: there are no ocean currents or seasons. Shapes near the poles look distorted when the map is projected on a globe.
+- Climate and tectonics are plausible approximations, not simulations.
+- River paths follow a grid, so some straight or diagonal stretches remain.
+- Minor rivers come from a grid `hydro_scale` times the world size: at very high scales they look sparse.
+- The legend and graticule appear only on the world map.
+- Shapes near the poles are distorted when projected on a globe.
