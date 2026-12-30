@@ -40,7 +40,7 @@ class Detail:
         self.fields = {k: extend_over_sea(world[k], land).astype(np.float32)
                        for k in ("elev", "temp", "moist", "summer_dry", "winter_wet")}
 
-    def shape(self, x, y, px):
+    def shape(self, x, y, px, hills=True):
         """Land, lakes and elevation. px = size of an output pixel."""
         seed, w, rough = self.cfg["seed"], self.w, self.cfg["coast_roughness"]
         n = lambda wl, s, o=6: fbm(x, y, w, wl, seed + s, o, 2 * px) - 0.5
@@ -53,6 +53,11 @@ class Detail:
         ridges = (1 - np.abs(2 * n(9, 51))) ** 2
         relief = 0.02 + 0.45 * np.clip(base - 0.2, 0, 0.5)
         elev = base + (ridges - 0.55) * relief + n(2.5, 52, 5) * (0.015 + relief * 0.25)
+        if hills:  # small local ranges, too little to show on the world map
+            area = np.clip((n(22, 53, 4) + 0.5 - 0.6) * 6, 0, 1)
+            crest = (1 - np.abs(2 * n(7, 54, 5))) ** 5
+            inland = np.clip((coast - 0.75) * 4, 0, 1)
+            elev = elev + 0.36 * area * crest * inland
         return land, lake, np.where(land, np.clip(elev, 0.01, 1), 0).astype(np.float32), coast
 
     def climate(self, x, y, px):
@@ -111,7 +116,7 @@ def render_tile(job):
         to_image(rgb[MARGIN:-MARGIN, MARGIN:-MARGIN]).save(path, quality=92)
         return
 
-    land, lake, elev, coast = detail.shape(x, y, px)
+    land, lake, elev, coast = detail.shape(x, y, px, hills=scale >= 4)
     c = detail.climate(x, y, px)
     biomes = classify(land, elev, c["temp"], c["moist"], c["summer_dry"],
                       c["winter_wet"])

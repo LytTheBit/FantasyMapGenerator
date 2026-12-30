@@ -14,7 +14,7 @@ from mapgen.detail import generate_detail
 from mapgen.world import generate_world
 
 SLIDERS = [("seed", 0, 999, 1), ("plates", 4, 30, 1), ("tectonic_strength", 0, 2, 0.05),
-           ("hills", 0, 1, 0.05), ("erosion", 0, 2, 0.1), ("equator_temp", 10, 45, 1),
+           ("hills", 0, 1, 0.05), ("minor_ranges", 0, 150, 5), ("erosion", 0, 2, 0.1), ("equator_temp", 10, 45, 1),
            ("pole_temp", -50, 10, 1), ("rainfall", 0.3, 2, 0.05),
            ("moisture_reach", 0.05, 0.6, 0.01), ("season_shift", 0, 20, 1),
            ("river_threshold", 0.00005, 0.002, 0.00005), ("coast_roughness", 0, 2, 0.1)]
@@ -34,7 +34,7 @@ class App:
         side.pack(side="left", fill="y")
         self.vars = {}
         for name, lo, hi, step in SLIDERS:
-            var = self.vars[name] = tk.DoubleVar(value=self.cfg[name])
+            var = self.vars[name] = tk.DoubleVar(value=self.cfg.get(name, 40))
             tk.Scale(side, label=name, variable=var, from_=lo, to=hi,
                      resolution=step, orient="horizontal", length=230).pack()
         for text, command in (("Load mask...", self.pick_mask), ("Preview", self.preview),
@@ -56,7 +56,7 @@ class App:
         cfg = dict(self.cfg)
         for name, var in self.vars.items():
             value = var.get()
-            cfg[name] = int(value) if name in ("seed", "plates") else value
+            cfg[name] = int(value) if name in ("seed", "plates", "minor_ranges") else value
         return cfg
 
     def run(self, task):

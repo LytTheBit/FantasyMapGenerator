@@ -1,5 +1,6 @@
 """Elevation from plate tectonics."""
 import numpy as np
+from PIL import Image, ImageDraw
 
 from .noise import fbm
 from .util import blur, distance, grid, load_mask
@@ -39,6 +40,34 @@ def plates(w, h, cfg):
     return uplift, rift
 
 
+def minor_ranges(land, cfg):
+    """Short, winding, lower chains (old collisions): a height field in [0, 1]."""
+    h, w = land.shape
+    rng = np.random.default_rng(cfg["seed"] + 100)  # leaves the plates untouched
+    img = Image.new("L", (w, h))
+    draw = ImageDraw.Draw(img)
+    ys, xs = np.nonzero(distance(land) > 0.008 * w)
+    count = int(cfg.get("minor_ranges", 40)) if len(xs) else 0
+    for _ in range(count):
+        i = rng.integers(len(xs))
+        points = [(float(xs[i]), float(ys[i]))]
+        angle = rng.uniform(0, 2 * np.pi)
+        for _ in range(int(rng.integers(5, 14))):
+            angle += rng.normal(0, 0.35)
+            x = points[-1][0] + np.cos(angle) * 0.008 * w
+            y = points[-1][1] + np.sin(angle) * 0.008 * w
+            if not (0 <= y < h and land[int(y), int(x) % w]):
+                break
+            points.append((float(x), float(y)))
+        if len(points) < 3:
+            continue
+        level = int(rng.uniform(150, 255))
+        for shift in (-w, 0, w):
+            draw.line([(x + shift, y) for x, y in points], fill=level,
+                      width=max(int(0.006 * w), 2), joint="curve")
+    return np.clip(blur(np.array(img) / 255.0, 0.0022 * w) * 1.15, 0, 1)
+
+
 def elevation(land, cfg):
     """0 = sea level, 1 = highest peaks."""
     h, w = land.shape
@@ -53,6 +82,8 @@ def elevation(land, cfg):
     elev = 0.04 + 0.18 * inland + cfg["hills"] * 0.55 * hills * coast_fade
     elev += cfg["tectonic_strength"] * uplift * (0.12 + 0.95 * ridges ** 1.6) * coast_fade
     elev -= 0.12 * rift
+    crest = (1 - np.abs(2 * fbm(x, y, w, w * 0.018, seed + 12, 4) - 1)) ** 2
+    elev += minor_ranges(land, cfg) * (0.16 + 0.3 * crest) * coast_fade
 
     if cfg.get("mountain_mask"):
         chain = blur(load_mask(cfg["mountain_mask"], (w, h)), 0.008 * w)

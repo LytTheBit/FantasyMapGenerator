@@ -9,6 +9,7 @@
   "plates": 14,
   "tectonic_strength": 1.0,
   "hills": 0.35,
+  "minor_ranges": 40,
   "erosion": 1.0,
 
   "equator_temp": 30,

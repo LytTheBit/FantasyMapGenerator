@@ -75,6 +75,7 @@ Start with a region or with `--detail --scale 3`: the whole planet at x10 is 160
 |---|---|
 | `seed` | A different world with the same coastlines |
 | `plates`, `tectonic_strength`, `hills` | Relief |
+| `minor_ranges` | Number of lower, shorter chains on the world map; even smaller ones appear from scale 4 up |
 | `mountain_mask` | Optional mask with your own mountain ranges in black |
 | `erosion` | Depth of river valleys |
 | `season_shift` | How far wind bands move between seasons |
