@@ -10,3 +10,8 @@
 /example/.foldermania.ico
 /example/.foldermania.properties
 /example/.foldermania-overlay.png
+
+# detailed (zoomable) maps: large and reproducible
+output/**/detail/
+
+__pycache__/

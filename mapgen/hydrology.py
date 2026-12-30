@@ -68,8 +68,22 @@ def segments(flow, down, land, threshold, cell, seed):
         jy = hash3(x, y, np.ones_like(x), seed + 8) - 0.5
         return (x + 0.5 + 0.8 * jx) * cell, (y + 0.5 + 0.8 * jy) * cell
 
-    x0, y0 = position(src)
-    x1, y1 = position(dst)
+    px, py = position(np.arange(h * w))
     world = w * cell
+    # main tributary of every node: the upstream neighbour with the largest flow
+    main = np.arange(h * w)
+    order = np.argsort(flow.ravel()[src])
+    main[dst[order]] = src[order]
+    down_of = np.arange(h * w)
+    down_of[src] = dst
+    nodes = np.unique(np.concatenate([src, dst]))
+    for _ in range(3):  # removes the straight and diagonal grid stretches
+        a, b = main[nodes], down_of[nodes]
+        dxa = (px[a] - px[nodes] + world / 2) % world - world / 2
+        dxb = (px[b] - px[nodes] + world / 2) % world - world / 2
+        inner = (a != nodes) & (b != nodes)
+        px[nodes] = px[nodes] + np.where(inner, (dxa + dxb) / 4, 0)
+        py[nodes] = py[nodes] + np.where(inner, (py[a] + py[b] - 2 * py[nodes]) / 4, 0)
+    x0, y0, x1, y1 = px[src], py[src], px[dst], py[dst]
     x1 = x0 + (x1 - x0 + world / 2) % world - world / 2  # cross the seam
     return np.stack([x0, y0, x1, y1, flow.ravel()[src]], axis=1).astype(np.float32)

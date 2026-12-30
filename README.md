@@ -2,11 +2,17 @@
 
 Turns a black and white mask (black = land, white = sea) into a fantasy planet: plate tectonics, seasonal climate, rivers, lakes, biomes and a zoomable detailed map.
 
-![World map](example/world.png)
+![World map](output/Output%20Test/combined.png)
 
-Detailed generation of one region:
+Every run also writes the data layers. These come from the same test mask:
 
-![Detail](example/detail.png)
+| Biomes | Physical geography |
+|---|---|
+| ![Biomes](output/Output%20Test/biomes.png) | ![Geography](output/Output%20Test/geography.png) |
+
+| Temperature | Moisture |
+|---|---|
+| ![Temperature](output/Output%20Test/temperature.png) | ![Moisture](output/Output%20Test/moisture.png) |
 
 ## Install
 
@@ -30,13 +36,24 @@ python generate.py --region -15 40 45 75       # only a region (lon_min lat_min 
 python generate.py --region 0 40 15 50 --scale 30
 ```
 
-Results are saved in `output/Output <mask name>/`. Detailed maps go to its `detail/<name>/` folder: double-click `viewer.html` to open it in a browser (wheel or +/- to zoom, drag to move).
+Results are saved in `output/Output <mask name>/`. Detailed maps go to its `detail/<name>/` folder, which Git ignores.
 
-Inside `tiles/`, the folders are `zoom level/column/row.jpg`: level 0 is the whole map in one image, each following level doubles the resolution. The viewer picks them for you.
+### Viewer
 
-The region numbers are degrees of longitude and latitude: read them on the grid of `combined.png`.
+Double-click `viewer.html` to open a detailed map in a browser. No internet connection or server is needed.
 
-Start with a region: the whole planet at x10 is a 16000x8000 image and takes several minutes.
+- Wheel, `+`/`-` or double click to zoom, drag to move, `Fit` to see everything.
+- Each zoom level is rendered separately: large mountains and main rivers from far away, tributaries, trees and sub-biomes up close.
+- The drop-down switches to the world layers (temperature, moisture, ...).
+- `Grid` and `Legend` toggle the overlays; the status box shows the coordinates under the mouse.
+- `Select region` (or Shift + drag) draws a rectangle and gives you the command that renders it in more detail.
+- Rendered regions show up as yellow frames on less detailed maps: click one to open it.
+
+Inside `tiles/`, the folders are `zoom level/column/row.jpg`; the viewer picks them for you.
+
+The region arguments are degrees: `LON_MIN LAT_MIN LON_MAX LAT_MAX` (west and south are negative).
+
+Start with a region or with `--detail --scale 3`: the whole planet at x10 is 16000 pixels wide and takes a long time.
 
 ## Layout
 
@@ -49,7 +66,8 @@ Start with a region: the whole planet at x10 is a 16000x8000 image and takes sev
 | `mapgen/textures.py` | Procedural textures |
 | `mapgen/render.py` | World layers, icons, legend, grid |
 | `mapgen/world.py` | World pipeline and erosion |
-| `mapgen/detail.py` | Tiles, minor rivers, viewer |
+| `mapgen/detail.py` | Zoom levels, tiles, minor rivers |
+| `mapgen/viewer.py` | HTML viewer |
 
 ## Main settings
 
@@ -74,7 +92,6 @@ Missing textures are created in `textures/` on the first run. Replace any PNG wi
 ## Limitations
 
 - Climate and tectonics are plausible approximations, not simulations.
-- River paths follow a grid, so some straight or diagonal stretches remain.
 - Minor rivers come from a grid `hydro_scale` times the world size: at very high scales they look sparse.
-- The legend and graticule appear only on the world map.
+- A region does not add new tributaries beyond the `hydro_scale` grid; raise it for very deep zooms.
 - Shapes near the poles are distorted when projected on a globe.

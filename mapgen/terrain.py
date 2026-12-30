@@ -51,7 +51,7 @@ def elevation(land, cfg):
     uplift, rift = plates(w, h, cfg)
 
     elev = 0.04 + 0.18 * inland + cfg["hills"] * 0.55 * hills * coast_fade
-    elev += cfg["tectonic_strength"] * uplift * (0.25 + 0.75 * ridges) * coast_fade
+    elev += cfg["tectonic_strength"] * uplift * (0.12 + 0.95 * ridges ** 1.6) * coast_fade
     elev -= 0.12 * rift
 
     if cfg.get("mountain_mask"):

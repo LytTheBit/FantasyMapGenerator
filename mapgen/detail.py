@@ -13,10 +13,11 @@ from .biomes import ID, classify, refine
 from .config import output_folder
 from .hydrology import accumulate, flood, segments
 from .noise import fbm
-from .render import COAST, draw_icons, draw_rivers, hillshade, to_image
+from .render import (COAST, draw_icons, draw_rivers, hillshade, paint_land,
+                     sea_tint, to_image)
 from .textures import load_textures, paint
-from .util import blur, extend_over_sea, sample
-from .viewer import VIEWER
+from .util import blur, distance, extend_over_sea, sample
+from .viewer import write_viewer
 
 TILE = 512
 MARGIN = 32
@@ -30,6 +31,7 @@ class Detail:
         land, lakes = world["land"], world["lakes"]
         self.h, self.w = land.shape
         self.sea_temp = world["temp"].astype(np.float32)
+        self.depth = distance(~land)
         self.land = blur(land, 0.9)
         # how far the warped coast can reach: used to skip open-sea tiles safely
         reach = int(2 * (10 * cfg["coast_roughness"] + 2)) + 1
@@ -92,13 +94,21 @@ def render_tile(job):
     iy, ix = np.mgrid[y0:y0 + size, x0:x0 + size].astype(np.int32)
     x, y = (ix + 0.5).astype(np.float32) / scale, (iy + 0.5).astype(np.float32) / scale
     px = 1 / scale
+    # level of detail: far levels keep only large rivers and mountains
+    segs = segs[segs[:, 4] >= major * np.clip(0.08 * (8 / scale) ** 1.7, 0.02, 1.2)]
+
+    def sea_depth():
+        noise = fbm(x, y, detail.w, detail.w * 0.03, cfg["seed"] + 31, 5, 2 * px)
+        return sample(detail.depth, x, y) + (noise - 0.5) * 8
 
     # fast path for open sea
-    probe = sample(detail.reach, x[::16, ::16], y[::16, ::16])
-    lat = 90 - y / detail.h * 180
-    if probe.max() < 0.01 and sample(detail.sea_temp, x[::16, ::16], y[::16, ::16]).min() > -8:
+    step = int(np.clip(8 * scale, 1, 16))
+    probe = sample(detail.reach, x[::step, ::step], y[::step, ::step])
+    if (probe.max() < 0.01 and
+            sample(detail.sea_temp, x[::step, ::step], y[::step, ::step]).min() > -8):
         rgb = paint(textures, np.full(x.shape, ID["ocean"]), ix, iy)
-        to_image(rgb[MARGIN:-MARGIN, MARGIN:-MARGIN]).save(path, quality=88)
+        rgb = rgb * sea_tint(sea_depth())
+        to_image(rgb[MARGIN:-MARGIN, MARGIN:-MARGIN]).save(path, quality=92)
         return
 
     land, lake, elev, coast = detail.shape(x, y, px)
@@ -113,55 +123,40 @@ def render_tile(job):
     draw_rivers(ImageDraw.Draw(rivers), segs, major, scale, detail.w, x0, y0,
                 color=255)
     water = np.array(rivers) > 0
-    near = binary_dilation(water | lake, iterations=6) & land
-    dy, dx = np.gradient(elev)
-    slope = np.hypot(dx, dy) * scale / 10
-    patch = fbm(x, y, detail.w, 4, cfg["seed"] + 50, 4, 2 * px)
-    biomes = refine(biomes, elev, c["moist"], slope, patch, near)
-    shallow = ~land & (coast > 0.03) & (biomes != ID["ice"])
-    biomes[shallow] = ID["shallows"]
+    if scale >= 4:  # sub-biomes only appear up close
+        near = binary_dilation(water | lake, iterations=6) & land
+        dy, dx = np.gradient(elev)
+        slope = np.hypot(dx, dy) * scale / 10
+        patch = fbm(x, y, detail.w, 4, cfg["seed"] + 50, 4, 2 * px)
+        biomes = refine(biomes, elev, c["moist"], slope, patch, near)
     biomes[lake & (biomes != ID["ice"])] = ID["lake"]
 
-    rgb = paint(textures, biomes, ix, iy)
+    rgb = paint_land(textures, biomes, land & ~lake, ix, iy,
+                     float(np.clip(scale * 0.6, 1, 8)),
+                     float(np.clip(scale / 5, 0.25, 1)))
+    open_sea = ~land & (biomes != ID["ice"])
+    rgb = np.where(open_sea[..., None], rgb * sea_tint(sea_depth()), rgb)
     rgb = np.where(land[..., None] & ~lake[..., None],
                    rgb * hillshade(elev, 4.2 * scale), rgb)
     rgb[land & binary_dilation(~land)] = COAST
     img = to_image(rgb)
     draw_rivers(ImageDraw.Draw(img), segs, major, scale, detail.w, x0, y0)
     if cfg["icons"]:
-        draw_icons(img, biomes, water | lake | ~land, max(scale * 0.9, 7),
-                   x0, y0, cfg["seed"])
-    img.crop((MARGIN, MARGIN, MARGIN + TILE, MARGIN + TILE)).save(path, quality=88)
+        draw_icons(img, biomes, elev, water | lake | ~land,
+                   float(np.clip(8 + scale * 0.35, 8, 17)), x0, y0, cfg["seed"],
+                   trees=scale >= 2.5)
+    img.crop((MARGIN, MARGIN, MARGIN + TILE, MARGIN + TILE)).save(path, quality=92)
 
 
 _SHARED = {}
 
 
-def _init(detail, textures, segs, major, scale):
-    _SHARED["data"] = (detail, textures, segs, major, scale)
+def _init(detail, textures, segs, major):
+    _SHARED["data"] = (detail, textures, segs, major)
 
 
 def _job(args):
     render_tile(_SHARED["data"] + args)
-
-
-def build_pyramid(folder, max_zoom, cols, rows):
-    """Lower zoom levels by halving 2x2 blocks of tiles."""
-    for z in range(max_zoom - 1, -1, -1):
-        prev_cols, prev_rows = cols, rows
-        cols, rows = math.ceil(cols / 2), math.ceil(rows / 2)
-        for tx in range(cols):
-            (folder / str(z) / str(tx)).mkdir(parents=True, exist_ok=True)
-            for ty in range(rows):
-                canvas = Image.new("RGB", (TILE * 2, TILE * 2), (20, 20, 30))
-                for i in range(2):
-                    for j in range(2):
-                        cx, cy = tx * 2 + i, ty * 2 + j
-                        if cx < prev_cols and cy < prev_rows:
-                            src = folder / str(z + 1) / str(cx) / f"{cy}.jpg"
-                            canvas.paste(Image.open(src), (i * TILE, j * TILE))
-                canvas.resize((TILE, TILE), Image.LANCZOS).save(
-                    folder / str(z) / str(tx) / f"{ty}.jpg", quality=88)
 
 
 def generate_detail(world, cfg, region=None, scale=None, workers=None, log=print):
@@ -177,30 +172,34 @@ def generate_detail(world, cfg, region=None, scale=None, workers=None, log=print
         name = f"region_{lon0:g}_{lat0:g}_{lon1:g}_{lat1:g}_x{scale:g}"
     else:
         left, top, right, bottom, name = 0, 0, W, H, f"world_x{scale:g}"
-    width, height = right - left, bottom - top
-    if width <= 0 or height <= 0:
+    if right <= left or bottom <= top:
         raise ValueError("Empty region: use LON_MIN LAT_MIN LON_MAX LAT_MAX")
-    cols, rows = math.ceil(width / TILE), math.ceil(height / TILE)
-    max_zoom = max(0, math.ceil(math.log2(max(width, height) / TILE)))
+    max_zoom = max(0, math.ceil(math.log2(max(right - left, bottom - top) / TILE)))
+    align = 2 ** max_zoom  # every level must start on a whole pixel
+    left, top = left // align * align, top // align * align
+    width, height = right - left, bottom - top
 
-    folder = output_folder(cfg) / "detail" / name
+    base = output_folder(cfg)
+    folder = base / "detail" / name
     shutil.rmtree(folder, ignore_errors=True)
-    tiles = folder / "tiles"
     jobs = []
-    for tx in range(cols):
-        (tiles / str(max_zoom) / str(tx)).mkdir(parents=True, exist_ok=True)
-        jobs += [(left + tx * TILE, top + ty * TILE,
-                  str(tiles / str(max_zoom) / str(tx) / f"{ty}.jpg"))
-                 for ty in range(rows)]
-    log(f"Rendering {len(jobs)} tiles ({width}x{height} px)...")
-    init = (detail, load_textures(cfg["texture_dir"]), segs, world["major_flow"], scale)
+    for z in range(max_zoom + 1):
+        k = 2 ** (max_zoom - z)
+        for tx in range(math.ceil(width / k / TILE)):
+            column = folder / "tiles" / str(z) / str(tx)
+            column.mkdir(parents=True, exist_ok=True)
+            jobs += [(scale / k, left // k + tx * TILE, top // k + ty * TILE,
+                      str(column / f"{ty}.jpg"))
+                     for ty in range(math.ceil(height / k / TILE))]
+    log(f"Rendering {len(jobs)} tiles on {max_zoom + 1} zoom levels "
+        f"({width}x{height} px)...")
+    init = (detail, load_textures(cfg["texture_dir"]), segs, world["major_flow"])
     with mp.get_context("spawn").Pool(workers, _init, init) as pool:
         for done, _ in enumerate(pool.imap_unordered(_job, jobs), 1):
             if done % max(len(jobs) // 10, 1) == 0:
                 log(f"  {done}/{len(jobs)}")
-    build_pyramid(tiles, max_zoom, cols, rows)
-    info = dict(width=width, height=height, maxZoom=max_zoom, tile=TILE)
-    (folder / "viewer.html").write_text(
-        VIEWER.replace("__INFO__", json.dumps(info)), encoding="utf-8")
+    write_viewer(folder, dict(
+        name=name, width=width, height=height, maxZoom=max_zoom, tile=TILE,
+        left=left, top=top, worldWidth=W, worldHeight=H, scale=scale))
     log(f"Open {folder / 'viewer.html'}")
     return folder

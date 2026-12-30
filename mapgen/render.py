@@ -6,7 +6,7 @@ from scipy.ndimage import binary_dilation
 from .biomes import BIOMES, ID, MAIN, NAMES
 from .noise import fbm, hash3
 from .textures import paint
-from .util import blur, grid, sample
+from .util import blur, distance, grid
 
 RIVER = (66, 120, 168)
 COAST = (60, 55, 45)
@@ -42,15 +42,21 @@ def draw_rivers(draw, segs, major, scale, world_w, x0=0, y0=0, size=None, color=
         s = segs[seen]
         if not len(s):
             continue
-        bend = hash3((s[:, 0] * 97).astype(np.int32), (s[:, 1] * 97).astype(np.int32),
-                     np.zeros(len(s), np.int32), 5) - 0.5
-        ax, ay, bx, by = ax[seen], ay[seen], bx[seen], by[seen]
-        mx = (ax + bx) / 2 - (by - ay) * bend * 0.7
-        my = (ay + by) / 2 + (bx - ax) * bend * 0.7
-        width = np.clip(np.sqrt(s[:, 4] / major) * (0.6 + 0.3 * scale), 1, 1 + scale)
+        # five points per segment, displaced by noise that depends only on their
+        # position, so that consecutive segments stay connected
+        t = np.linspace(0, 1, 5, dtype=np.float32)
+        x = s[:, :1] + (s[:, 2:3] - s[:, :1]) * t
+        y = s[:, 1:2] + (s[:, 3:4] - s[:, 1:2]) * t
+        cell = float(np.median(np.hypot(s[:, 2] - s[:, 0], s[:, 3] - s[:, 1]))) + 0.2
+        wx = fbm(x, y, world_w, cell * 2.2, 61, 3, 0.05) - 0.5
+        wy = fbm(x, y, world_w, cell * 2.2, 62, 3, 0.05) - 0.5
+        xs = (x + wx * cell * 1.3 + shift) * scale - x0
+        ys = (y + wy * cell * 1.3) * scale - y0
+        width = np.clip(np.sqrt(s[:, 4] / major) * (0.6 + 0.3 * min(scale, 12)),
+                        1, 1 + scale)
         for i in range(len(s)):
-            draw.line([(ax[i], ay[i]), (mx[i], my[i]), (bx[i], by[i])],
-                      fill=color, width=int(round(width[i])))
+            draw.line(list(zip(xs[i].tolist(), ys[i].tolist())), fill=color,
+                      width=int(round(width[i])), joint="curve")
 
 
 def draw_icon(d, name, x, y, s, r):
@@ -86,25 +92,58 @@ ICON_CHANCE = {"mountain": 0.6, "snow": 0.6, "alpine": 0.25, "rocky_desert": 0.0
                "taiga": 0.55, "light_forest": 0.2}
 
 
-def draw_icons(img, biomes, water, s, x0=0, y0=0, seed=0):
-    """Icons on a global jittered grid, so neighbouring tiles agree."""
+def draw_icons(img, biomes, elev, water, s, x0=0, y0=0, seed=0, trees=True):
+    """Icons on a global grid. Mountains snap to the highest point of their cell,
+    so they line up along the crests instead of piling up."""
     d = ImageDraw.Draw(img)
     h, w = biomes.shape
-    step = max(int(s), 5)
-    gy = np.arange(y0 // step, (y0 + h) // step + 1)
-    gx = np.arange(x0 // step, (x0 + w) // step + 1)
-    gx, gy = np.meshgrid(gx, gy)
-    z = np.zeros_like(gx)
-    rolls = [hash3(gx, gy, z + k, seed + 11) for k in range(4)]
-    for j in range(gx.shape[0]):
-        for i in range(gx.shape[1]):
-            jx, jy, chance, shape = (float(r[j, i]) for r in rolls)
-            x = int((gx[j, i] + jx) * step) - x0
-            y = int((gy[j, i] + jy) * step) - y0
-            if 0 <= x < w and 0 <= y < h and not water[y, x]:
-                name = NAMES[biomes[y, x]]
-                if chance < ICON_CHANCE.get(name, 0):
-                    draw_icon(d, name, x, y, s, shape)
+    found = []
+    mountain_ids = [ID["mountain"], ID["snow"]]
+    for peaks, step in ((True, max(int(s * 1.7), 6)), (False, max(int(s), 5))):
+        if not peaks and not trees:
+            continue
+        gx, gy = np.meshgrid(np.arange(x0 // step, (x0 + w) // step + 1),
+                             np.arange(y0 // step, (y0 + h) // step + 1))
+        z = np.zeros_like(gx)
+        rolls = [hash3(gx, gy, z + k, seed + 11 + int(peaks)) for k in range(4)]
+        for j in range(gx.shape[0]):
+            for i in range(gx.shape[1]):
+                jx, jy, chance, shape = (float(r[j, i]) for r in rolls)
+                left, top = int(gx[j, i]) * step - x0, int(gy[j, i]) * step - y0
+                if peaks:
+                    u, v = max(left, 0), max(top, 0)
+                    block = elev[v:max(top + step, 0), u:max(left + step, 0)]
+                    if not block.size:
+                        continue
+                    by, bx = np.unravel_index(np.argmax(block), block.shape)
+                    x, y = u + int(bx), v + int(by)
+                else:
+                    x, y = left + int(jx * step), top + int(jy * step)
+                if 0 <= x < w and 0 <= y < h and not water[y, x]:
+                    name = NAMES[biomes[y, x]]
+                    is_peak = biomes[y, x] in mountain_ids
+                    if is_peak == peaks and chance < (0.85 if peaks else
+                                                      ICON_CHANCE.get(name, 0)):
+                        found.append((y, x, name, shape))
+    for y, x, name, shape in sorted(found):  # north first
+        draw_icon(d, name, x, y, s, shape)
+
+
+def paint_land(textures, biomes, land, x, y, sigma, detail_weight=1.0):
+    """Blend the biome base colors smoothly, then add each texture's grain."""
+    means = textures.reshape(len(textures), -1, 3).mean(axis=1).astype(np.float32)
+    base = means[biomes]
+    weight = np.maximum(blur(land, sigma), 1e-6)
+    soft = np.stack([blur(base[..., c] * land, sigma) for c in range(3)], -1)
+    soft /= weight[..., None]
+    rgb = paint(textures, biomes, x, y)
+    return np.where(land[..., None], soft + (rgb - base) * detail_weight, rgb)
+
+
+def sea_tint(depth):
+    """Brightness of the water: light near the coast, dark in the open ocean."""
+    return np.interp(depth, [0, 2, 6, 14, 35, 90],
+                     [1.42, 1.28, 1.12, 1.0, 0.9, 0.74]).astype(np.float32)[..., None]
 
 
 def decorate(img, cfg):
@@ -176,25 +215,25 @@ def render_world(world, cfg, textures, out):
     rgb[lakes] = BIOMES["lake"][0]
     finish(rgb, "geography", rivers=True)
 
-    # combined: two warped lookups give irregular, soft biome borders
+    # combined: warped biome lookup for irregular borders, then soft blending
     x, y = grid(w, h)
     ix, iy = x.astype(np.int32), y.astype(np.int32)
     seed, amp = cfg["seed"], w * 0.012
-    rgb = np.zeros((h, w, 3), np.float32)
-    for k, wl in ((0, 0.02), (1, 0.008)):
-        dx = (fbm(x, y, w, w * wl, seed + 20 + k) - 0.5) * amp
-        dy = (fbm(x, y, w, w * wl, seed + 30 + k) - 0.5) * amp
-        jx = np.rint(x + dx).astype(np.int32) % w
-        jy = np.clip(np.rint(y + dy), 0, h - 1).astype(np.int32)
-        warped = biomes[jy, jx]
-        sea_warped = warped <= ID["lake"]
-        warped = np.where((sea_warped == ~land) | (warped == ID["ice"]), warped, biomes)
-        rgb += 0.5 * paint(textures, warped, ix, iy)
+    dx = (fbm(x, y, w, w * 0.016, seed + 20) - 0.5) * amp
+    dy = (fbm(x, y, w, w * 0.016, seed + 30) - 0.5) * amp
+    jx = np.rint(x + dx).astype(np.int32) % w
+    jy = np.clip(np.rint(y + dy), 0, h - 1).astype(np.int32)
+    warped = biomes[jy, jx]
+    warped = np.where((warped <= ID["lake"]) == ~land, warped, biomes)
+    warped[warped == ID["shallows"]] = ID["ocean"]
+    rgb = paint_land(textures, warped, land & ~lakes, ix, iy, w / 640)
+    depth = distance(~land) + (fbm(x, y, w, w * 0.03, seed + 31) - 0.5) * 8
+    open_sea = ~land & (warped != ID["ice"])
+    rgb = np.where(open_sea[..., None], rgb * sea_tint(depth), rgb)
     rgb = np.where(land[..., None], rgb * shade, rgb)
     rgb[coast] = COAST
     img = to_image(rgb)
     draw_rivers(ImageDraw.Draw(img), segs, major, 1.0, w)
     if cfg["icons"]:
-        water = lakes | ~land
-        draw_icons(img, biomes, water, max(w / 220, 4), seed=seed)
+        draw_icons(img, biomes, elev, lakes | ~land, max(w / 200, 4), seed=seed)
     decorate(img, cfg).save(out / "combined.png")
