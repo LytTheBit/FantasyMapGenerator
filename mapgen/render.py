@@ -60,47 +60,123 @@ def draw_rivers(draw, segs, major, scale, world_w, x0=0, y0=0, size=None, color=
                       width=int(round(width[i])), joint="curve")
 
 
+SS = 3  # icons are drawn three times larger, then shrunk (antialiasing)
+OUTLINE = (52, 40, 34, 255)
+
+
+def _mountain(d, name, x, y, s, r):
+    low = name in ("alpine", "rocky_desert")
+    s *= (0.65 if low else 0.8) + 0.5 * r
+    base = y + s * 0.55
+    d.ellipse([x - s * 0.8, base - s * 0.2, x + s * 1.35, base + s * 0.22],
+              fill=(20, 15, 10, 60))  # cast shadow
+    lean = (r - 0.5) * s * 0.5
+    r2, r3, r4 = (r * 7.31) % 1, (r * 13.7) % 1, (r * 29.3) % 1  # extra variety
+    peaks = [(x + lean, y - s * (0.7 + 0.55 * r2), s * (0.85 + 0.4 * r3))]
+    if not low:  # a smaller shoulder on one side
+        side = -1 if r < 0.5 else 1
+        peaks.append((x + side * s * (0.6 + 0.3 * r4), y - s * (0.05 + 0.4 * r3),
+                      s * (0.5 + 0.3 * r2)))
+    light = (190, 160, 122) if name == "rocky_desert" else (178, 164, 146)
+    for px, py, half in peaks:
+        left, right, top = (px - half, base), (px + half, base), (px, py)
+        ridge = [(px - half * 0.08, py + (base - py) * 0.33),
+                 (px + half * 0.16, py + (base - py) * 0.62), (px + half * 0.05, base)]
+        # broken slopes: a notch and a secondary summit instead of a plain triangle
+        tall = base - py
+        west = [(px - half * 0.62, py + tall * (0.5 + 0.2 * r4)),
+                (px - half * 0.36, py + tall * (0.24 + 0.2 * r3)),
+                (px - half * 0.18, py + tall * (0.27 + 0.16 * r2))]
+        east = [(px + half * (0.22 + 0.16 * r2), py + tall * 0.3),
+                (px + half * 0.4, py + tall * (0.27 + 0.18 * r4)),
+                (px + half * 0.68, py + tall * (0.62 + 0.14 * r3))]
+        d.polygon([left, *west, top, *ridge],
+                  fill=light + (255,))
+        d.polygon([top, *east, right, *ridge[::-1]],
+                  fill=(100, 86, 78, 255))
+        if name == "snow" or (name == "mountain" and py < y - s * 0.5 and r > 0.45):
+            f = lambda end, t: (top[0] + (end[0] - top[0]) * t, top[1] + (end[1] - top[1]) * t)
+            a, b = f(left, 0.4), f(right, 0.4)
+            drop = (base - py) * 0.1
+            d.polygon([top, a, (px - half * 0.14, a[1] - drop), (px, a[1] + drop),
+                       (px + half * 0.06, a[1] - drop * 0.3)], fill=(252, 253, 255, 255))
+            d.polygon([top, (px + half * 0.06, a[1] - drop * 0.3),
+                       (px + half * 0.2, b[1] + drop), b], fill=(196, 208, 226, 255))
+        d.line([left, *west, top, *east, right],
+               fill=OUTLINE, width=max(int(s * 0.08), 1), joint="curve")
+
+
+def _conifer(d, x, y, k, color):
+    d.line([x, y + k, x, y + k * 1.6], fill=(74, 52, 36, 255), width=max(int(k * 0.35), 1))
+    for i, (top, half) in enumerate(((-1.7, 0.6), (-1.0, 0.8), (-0.3, 1.0))):
+        apex, base = y + k * top, y + k * (top + 1.3)
+        d.polygon([(x, apex), (x - k * half, base), (x, base)],
+                  fill=tuple(c + 22 for c in color) + (255,))
+        d.polygon([(x, apex), (x + k * half, base), (x, base)], fill=color + (255,))
+
+
+def _broadleaf(d, x, y, k, color):
+    d.line([x, y, x, y + k * 1.5], fill=(84, 60, 40, 255), width=max(int(k * 0.35), 1))
+    for dx, dy, q in ((-0.55, 0.15, 0.7), (0.55, 0.15, 0.7), (0, -0.4, 0.85)):
+        cx, cy, q = x + dx * k, y + dy * k, q * k
+        d.ellipse([cx - q, cy - q, cx + q, cy + q], fill=color + (255,))
+    d.ellipse([x - k * 0.6, y - k, x, y - k * 0.4],
+              fill=tuple(c + 34 for c in color) + (255,))
+
+
+def _palm(d, x, y, k):
+    top = (x + k * 0.3, y - k)
+    d.line([(x, y + k * 1.2), top], fill=(122, 88, 52, 255), width=max(int(k * 0.3), 1))
+    for dx, dy in ((-1.3, 0.2), (-1.0, -0.6), (0.1, -1.0), (1.1, -0.5), (1.3, 0.35)):
+        mid = (top[0] + dx * k * 0.6, top[1] + dy * k * 0.6 - k * 0.3)
+        d.line([top, mid, (top[0] + dx * k, top[1] + dy * k)], fill=(48, 112, 48, 255),
+               width=max(int(k * 0.3), 1), joint="curve")
+
+
 def draw_icon(d, name, x, y, s, r):
-    """One mountain or tree; r in [0, 1) varies its shape."""
+    """One map symbol on an RGBA canvas; r in [0, 1) varies its shape."""
+    k = max(s * (0.3 + 0.16 * r), 2 * SS)
+    shade = int(r * 20)
     if name in ("mountain", "snow", "alpine", "rocky_desert"):
-        if name in ("alpine", "rocky_desert"):
-            s *= 0.6
-        s *= 0.7 + 0.6 * r
-        lean = (r - 0.5) * s * 0.7
-        peak = (x + lean, y - s)
-        left, mid, right = (x - s, y + s / 2), (x, y + s / 2), (x + s, y + s / 2)
-        d.polygon([left, peak, mid], fill=(174, 158, 138))
-        d.polygon([mid, peak, right], fill=(96, 82, 72))
-        if name == "snow" or (name == "mountain" and s > 7 and r > 0.6):
-            cap = [(px + (peak[0] - px) * 0.62, py + (peak[1] - py) * 0.62)
-                   for px, py in (left, right)]
-            d.polygon([cap[0], peak, cap[1]], fill=(250, 250, 250))
-        d.line([left, peak, right], fill=(55, 45, 38))
-    elif name in ("forest", "dense_forest", "jungle", "oasis", "taiga",
-                  "light_forest"):
-        k = max(s * (0.28 + 0.2 * r), 2)
-        shade = int(r * 22)
-        color = (30 + shade, 70 + shade, 38 + shade // 2)
-        if name == "taiga":
-            d.polygon([(x - k, y + k), (x, y - k * 1.4), (x + k, y + k)], fill=color)
-        else:
-            d.line([x, y, x, y + k * 1.4], fill=(70, 50, 35))
-            d.ellipse([x - k, y - k, x + k, y + k], fill=color)
+        _mountain(d, name, x, y, s, r)
+        return
+    if name == "dunes":
+        w = max(int(s * 0.09), 1)
+        for dx, dy, q in ((0, 0, s * 0.8), (s * 0.6, s * 0.35, s * 0.55)):
+            d.arc([x + dx - q, y + dy - q * 0.35, x + dx + q, y + dy + q * 0.9],
+                  200, 340, fill=(150, 112, 62, 220), width=w)
+        return
+    if name == "marsh":
+        for dx in (-0.6, -0.2, 0.2, 0.6):
+            d.line([(x + dx * s * 0.6, y + s * 0.2),
+                    (x + dx * s * 0.9, y - s * (0.45 - abs(dx) * 0.3))],
+                   fill=(46, 78, 52, 255), width=max(int(s * 0.08), 1))
+        d.line([x - s * 0.7, y + s * 0.28, x + s * 0.7, y + s * 0.28],
+               fill=(70, 122, 150, 220), width=max(int(s * 0.1), 1))
+        return
+    d.ellipse([x - k * 0.6, y + k * 1.1, x + k * 1.4, y + k * 1.7], fill=(20, 15, 10, 55))
+    if name == "taiga":
+        _conifer(d, x, y, k, (34 + shade, 74 + shade, 58 + shade // 2))
+    elif name == "oasis":
+        _palm(d, x, y, k * 1.15)
+    elif name == "jungle":
+        _broadleaf(d, x, y, k * 1.05, (18 + shade, 86 + shade, 42))
+    else:
+        _broadleaf(d, x, y, k, (48 + shade, 100 + shade, 44 + shade // 2))
 
 
 ICON_CHANCE = {"mountain": 0.6, "snow": 0.6, "alpine": 0.25, "rocky_desert": 0.04,
-               "forest": 0.45, "dense_forest": 0.85, "jungle": 0.7, "oasis": 0.7,
-               "taiga": 0.55, "light_forest": 0.2}
+               "forest": 0.45, "dense_forest": 0.8, "jungle": 0.65, "oasis": 0.6,
+               "taiga": 0.5, "light_forest": 0.2, "dunes": 0.18, "marsh": 0.3}
 
 
-def draw_icons(img, biomes, elev, water, s, x0=0, y0=0, seed=0, trees=True):
-    """Icons on a global grid. Mountains snap to the highest point of their cell,
-    so they line up along the crests instead of piling up."""
-    d = ImageDraw.Draw(img)
+def draw_icons(biomes, elev, water, s, x0=0, y0=0, seed=0, trees=True):
+    """Transparent layer of symbols on a global grid. Mountains snap to the
+    highest point of their cell, so they line up along the crests."""
     h, w = biomes.shape
     found = []
     mountain_ids = [ID["mountain"], ID["snow"]]
-    for peaks, step in ((True, max(int(s * 1.7), 6)), (False, max(int(s), 5))):
+    for peaks, step in ((True, max(int(s * 1.9), 6)), (False, max(int(s), 5))):
         if not peaks and not trees:
             continue
         gx, gy = np.meshgrid(np.arange(x0 // step, (x0 + w) // step + 1),
@@ -126,8 +202,11 @@ def draw_icons(img, biomes, elev, water, s, x0=0, y0=0, seed=0, trees=True):
                     if is_peak == peaks and chance < (0.85 if peaks else
                                                       ICON_CHANCE.get(name, 0)):
                         found.append((y, x, name, shape))
+    layer = Image.new("RGBA", (w * SS, h * SS))
+    d = ImageDraw.Draw(layer)
     for y, x, name, shape in sorted(found):  # north first
-        draw_icon(d, name, x, y, s, shape)
+        draw_icon(d, name, x * SS, y * SS, s * SS, shape)
+    return layer.resize((w, h), Image.LANCZOS)
 
 
 def paint_land(textures, biomes, land, x, y, sigma, detail_weight=1.0):
@@ -276,5 +355,6 @@ def render_world(world, cfg, textures, out):
     img = to_image(rgb)
     draw_rivers(ImageDraw.Draw(img), segs, major, 1.0, w)
     if cfg["icons"]:
-        draw_icons(img, biomes, elev, lakes | ~land, max(w / 200, 4), seed=seed)
+        layer = draw_icons(biomes, elev, lakes | ~land, max(w / 200, 4), seed=seed)
+        img = Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB")
     decorate(img, cfg).save(out / "combined.png")

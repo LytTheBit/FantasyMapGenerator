@@ -146,10 +146,13 @@ def render_tile(job):
     rgb[land & binary_dilation(~land)] = COAST
     img = to_image(rgb)
     draw_rivers(ImageDraw.Draw(img), segs, major, scale, detail.w, x0, y0)
-    if cfg["icons"]:
-        draw_icons(img, biomes, elev, water | lake | ~land,
-                   float(np.clip(8 + scale * 0.35, 8, 17)), x0, y0, cfg["seed"],
-                   trees=scale >= 2.5)
+    if cfg["icons"]:  # separate transparent tile, so the viewer can hide it
+        icons = draw_icons(biomes, elev, water | lake | ~land,
+                           float(np.clip(8 + scale * 0.35, 8, 17)), x0, y0,
+                           cfg["seed"], trees=scale >= 2.5)
+        icons = icons.crop((MARGIN, MARGIN, MARGIN + TILE, MARGIN + TILE))
+        if icons.getbbox():
+            icons.save(str(Path(path).with_suffix(".png")))
     img.crop((MARGIN, MARGIN, MARGIN + TILE, MARGIN + TILE)).save(path, quality=92)
 
 

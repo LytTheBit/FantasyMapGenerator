@@ -13,11 +13,13 @@ def write_viewer(folder, info):
     """Write viewer.html and refresh the list of detailed maps next to it."""
     folder = Path(folder)
     info["layers"] = LAYERS
+    shapes = json.loads(Path(__file__).with_name("shapes.json").read_text(encoding="utf-8"))
     info["legend"] = [[n.capitalize(), "rgb%s" % (BIOMES[n][0],)]
                       for n in MAIN if n != "shallows"]
     (folder / "info.json").write_text(json.dumps(info), encoding="utf-8")
     (folder / "viewer.html").write_text(
-        TEMPLATE.replace("__INFO__", json.dumps(info)), encoding="utf-8")
+        TEMPLATE.replace("__INFO__", json.dumps(info))
+        .replace("__SHAPES__", json.dumps(shapes, separators=(",", ":"))), encoding="utf-8")
     maps = [json.loads(f.read_text(encoding="utf-8"))
             for f in sorted(folder.parent.glob("*/info.json"))]
     keys = ("name", "left", "top", "width", "height",
@@ -45,12 +47,14 @@ button,select{height:34px;min-width:36px;cursor:pointer}
 <button id="fit">Fit</button><select id="layer"></select>
 <button id="grid">Grid</button><button id="key">Legend</button>
 <button id="pick">Select region</button>
-<button id="measure">Measure</button><span id="info" class="box"></span></div>
+<button id="measure">Measure</button>
+<button id="icons">Hide icons</button><select id="shapes"></select><span id="info" class="box"></span></div>
 <div id="legend" class="box"></div>
 <div id="sel" class="box"><span id="cmd"></span><button id="copy">Copy</button></div>
 <script src="../maps.js"></script>
 <script>
 const M = __INFO__;
+const SHAPES = __SHAPES__;
 const $ = id => document.getElementById(id);
 const c = $("c"), g = c.getContext("2d"), cache = new Map();
 const dpr = () => window.devicePixelRatio || 1;
@@ -72,12 +76,15 @@ function scaleBar() {
   const target = perPixel * 140 * dpr(), unit = 10 ** Math.floor(Math.log10(target));
   const length = [5, 2, 1].map(k => k * unit).find(v => v <= target);
   const w = length / perPixel, x = c.width / 2 - w / 2, y = c.height - 24 * dpr();
-  g.fillStyle = "#000b"; g.fillRect(x - 12, y - 24 * dpr(), w + 24, 38 * dpr());
+  g.font = 12 * dpr() + "px sans-serif";
+  const label = km(length) + " (at lat " + Math.round(mid) + "\\u00b0)";
+  const boxW = Math.max(w, g.measureText(label).width) + 24;
+  g.fillStyle = "#000b"; g.fillRect(c.width / 2 - boxW / 2, y - 24 * dpr(), boxW, 38 * dpr());
   g.fillStyle = "#fff"; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr();
   g.beginPath(); g.moveTo(x, y - 6 * dpr()); g.lineTo(x, y); g.lineTo(x + w, y);
   g.lineTo(x + w, y - 6 * dpr()); g.stroke();
   g.font = 12 * dpr() + "px sans-serif"; g.textAlign = "center";
-  g.fillText(km(length) + " (at lat " + Math.round(mid) + "\u00b0)", c.width / 2, y - 9 * dpr());
+  g.fillText(label, c.width / 2, y - 9 * dpr());
   g.textAlign = "left";
 }
 function ruler() {
@@ -93,6 +100,7 @@ function ruler() {
   g.shadowBlur = 0;
 }
 
+let showIcons = true, placed = [];
 // map pixel <-> degrees (the map may be a region of the planet)
 const lon = px => (M.left + px) / M.worldWidth * 360 - 180;
 const lat = py => 90 - (M.top + py) / M.worldHeight * 180;
@@ -118,7 +126,7 @@ function image(src) {
   }
   return img.complete && img.naturalWidth ? img : null;
 }
-function level(z) {
+function level(z, ext) {
   const size = M.tile * 2 ** (M.maxZoom - z);   // tile side in full-res pixels
   const x0 = Math.max(0, Math.floor(-ox / s / size));
   const y0 = Math.max(0, Math.floor(-oy / s / size));
@@ -126,7 +134,7 @@ function level(z) {
   const y1 = Math.min(Math.ceil(M.height / size), Math.ceil((c.height - oy) / s / size));
   for (let x = x0; x < x1; x++)
     for (let y = y0; y < y1; y++) {
-      const img = image("tiles/" + z + "/" + x + "/" + y + ".jpg");
+      const img = image("tiles/" + z + "/" + x + "/" + y + ext);
       if (img) g.drawImage(img, ox + x * size * s, oy + y * size * s,
                            size * s + 0.5, size * s + 0.5);
     }
@@ -148,6 +156,49 @@ function drawGrid() {
   }
   g.shadowBlur = 0;
 }
+// Comparison silhouettes. A shape is rotated on the sphere from its real place
+// to the chosen one, so it keeps its true size at any latitude.
+const vec = (lo, la) => [Math.cos(la * rad) * Math.cos(lo * rad),
+  Math.cos(la * rad) * Math.sin(lo * rad), Math.sin(la * rad)];
+function centre(rings) {
+  const sum = [0, 0, 0];
+  for (const ring of rings) for (const p of ring) vec(...p).forEach((v, i) => sum[i] += v);
+  return [Math.atan2(sum[1], sum[0]) / rad, Math.atan2(sum[2], Math.hypot(sum[0], sum[1])) / rad];
+}
+function project(shape) {
+  const la0 = shape.from[1] * rad, la1 = shape.at[1] * rad;
+  return SHAPES[shape.name].map(ring => ring.map(([lo, la]) => {
+    let [x, y, z] = vec(lo - shape.from[0], la);
+    // tilt around the east-west axis: latitude of the centre la0 -> la1
+    const a = la1 - la0, cs = Math.cos(a), sn = Math.sin(a);
+    const cl = Math.cos(la0), sl = Math.sin(la0);
+    const nx = x * cs - z * sn, nz = x * sn + z * cs;
+    const lon2 = shape.at[0] + Math.atan2(y, nx) / rad;
+    return [ox + pxOfLon(lon2) * s, oy + pyOfLat(Math.asin(Math.max(-1, Math.min(1, nz))) / rad) * s];
+  }));
+}
+function outline(shape) {
+  const path = new Path2D();
+  for (const ring of project(shape)) {
+    ring.forEach((p, i) => i ? path.lineTo(...p) : path.moveTo(...p));
+    path.closePath();
+  }
+  return path;
+}
+function drawShapes() {
+  g.lineWidth = 1.5 * dpr(); g.strokeStyle = "#fff"; g.fillStyle = "#ff3d7f66";
+  g.font = "bold " + 13 * dpr() + "px sans-serif";
+  for (const shape of placed) {
+    const path = outline(shape);
+    g.fill(path); g.stroke(path);
+    g.save(); g.fillStyle = "#fff"; g.shadowColor = "#000"; g.shadowBlur = 4;
+    g.textAlign = "center";
+    g.fillText(shape.name, ox + pxOfLon(shape.at[0]) * s, oy + pyOfLat(shape.at[1]) * s);
+    g.restore();
+  }
+}
+const shapeAt = e => [...placed].reverse().find(p =>
+  g.isPointInPath(outline(p), e.clientX * dpr(), e.clientY * dpr()));
 // outlines of more detailed maps inside this one (click to open them)
 function deeper() {
   const k = m => M.worldWidth / m.worldWidth;
@@ -160,8 +211,9 @@ function draw() {
   g.save(); g.beginPath(); g.rect(ox, oy, M.width * s, M.height * s); g.clip();
   if (layer === "detail") {
     const z = Math.max(0, Math.min(M.maxZoom, M.maxZoom + Math.ceil(Math.log2(s))));
-    level(0);              // shown while sharper tiles load
-    if (z > 0) level(z);
+    level(0, ".jpg");      // shown while sharper tiles load
+    if (z > 0) level(z, ".jpg");
+    if (showIcons) level(z, ".png");
   } else {                 // world layers: one image covering the whole planet
     const img = image("../../" + layer + ".png");
     if (img) g.drawImage(img, ox - M.left * s, oy - M.top * s,
@@ -177,6 +229,7 @@ function draw() {
   }
   if (box) g.strokeRect(ox + box[0] * s, oy + box[1] * s,
                         (box[2] - box[0]) * s, (box[3] - box[1]) * s);
+  drawShapes();
   ruler();
   scaleBar();
   status();
@@ -205,6 +258,7 @@ c.addEventListener("wheel", e => {
 }, {passive: false});
 c.addEventListener("pointerdown", e => {
   drag = {e: e, from: toMap(e), moved: false, select: picking || e.shiftKey};
+  if (!drag.select && !measuring) drag.shape = shapeAt(e);
   c.setPointerCapture(e.pointerId);
 });
 c.addEventListener("pointermove", e => {
@@ -212,7 +266,12 @@ c.addEventListener("pointermove", e => {
   if (!drag) return points.length === 1 ? draw() : status();
   const dx = e.clientX - drag.e.clientX, dy = e.clientY - drag.e.clientY;
   if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
-  if (drag.select) box = [...drag.from, ...mouse];
+  if (drag.shape) {
+    const now = mouse, before = toMap(drag.e);
+    drag.shape.at[0] += lon(now[0]) - lon(before[0]);
+    drag.shape.at[1] = Math.max(-85, Math.min(85, drag.shape.at[1] + lat(now[1]) - lat(before[1])));
+    drag.e = e;
+  } else if (drag.select) box = [...drag.from, ...mouse];
   else { ox += dx * dpr(); oy += dy * dpr(); drag.e = e; }
   draw();
 });
@@ -228,7 +287,11 @@ c.addEventListener("pointerup", e => {
   }
   drag = null;
 });
-c.addEventListener("dblclick", e => zoom(2, e.clientX * dpr(), e.clientY * dpr()));
+c.addEventListener("dblclick", e => {
+  const shape = shapeAt(e);
+  if (shape) { placed = placed.filter(p => p !== shape); draw(); }
+  else zoom(2, e.clientX * dpr(), e.clientY * dpr());
+});
 for (const name of ["detail", ...M.layers]) $("layer").add(new Option(name, name));
 $("layer").onchange = e => { layer = e.target.value; draw(); };
 $("legend").innerHTML = M.legend.map(l => '<div><i style="background:' + l[1] + '"></i>' + l[0] + "</div>").join("");
@@ -240,6 +303,23 @@ $("key").onclick = () => { const l = $("legend").style; l.display = l.display ==
 $("pick").onclick = () => {
   picking = !picking; box = null; $("sel").style.display = "none";
   $("pick").textContent = picking ? "Cancel selection" : "Select region";
+  draw();
+};
+for (const name of ["Compare size...", ...Object.keys(SHAPES), "Remove all"])
+  $("shapes").add(new Option(name, name));
+$("shapes").onchange = e => {
+  const name = e.target.value;
+  if (name === "Remove all") placed = [];
+  else if (SHAPES[name]) {
+    const at = [lon((c.width / 2 - ox) / s), Math.max(-80, Math.min(80, lat((c.height / 2 - oy) / s)))];
+    placed.push({name: name, from: centre(SHAPES[name]), at: at});
+  }
+  e.target.selectedIndex = 0;
+  draw();
+};
+$("icons").onclick = () => {
+  showIcons = !showIcons;
+  $("icons").textContent = showIcons ? "Hide icons" : "Show icons";
   draw();
 };
 $("measure").onclick = () => {

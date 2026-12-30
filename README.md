@@ -44,6 +44,8 @@ Double-click `viewer.html` to open a detailed map in a browser. No internet conn
 
 - Wheel, `+`/`-` or double click to zoom, drag to move, `Fit` to see everything.
 - Each zoom level is rendered separately: large mountains and main rivers from far away, tributaries, trees and sub-biomes up close.
+- `Hide icons` removes mountains, trees and other symbols from the detailed map.
+- `Compare size...` adds the true-size outline of Italy, Europe, the USA, South America, Africa or Australia (data: Natural Earth, public domain). Drag it around; double-click it to remove it.
 - The drop-down switches to the world layers (temperature, moisture, ...).
 - `Grid` and `Legend` toggle the overlays; the status box shows the coordinates under the mouse.
 - `Select region` (or Shift + drag) draws a rectangle and gives you the command that renders it in more detail.

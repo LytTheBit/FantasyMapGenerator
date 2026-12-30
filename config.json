@@ -6,7 +6,7 @@
   "output_dir": "output",
   "texture_dir": "textures",
 
-  "plates": 14,
+  "plates": 24,
   "tectonic_strength": 1.0,
   "hills": 0.35,
   "minor_ranges": 40,
