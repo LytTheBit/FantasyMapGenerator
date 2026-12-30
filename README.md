@@ -10,7 +10,6 @@ Every run also writes the data layers. These come from the same test mask:
 |---|---|
 | ![Biomes](output/Output%20Test/biomes.png) | ![Geography](output/Output%20Test/geography.png) |
 | Temperature | Moisture |
-|---|---|
 | ![Temperature](output/Output%20Test/temperature.png) | ![Moisture](output/Output%20Test/moisture.png) |
 
 ## Install
