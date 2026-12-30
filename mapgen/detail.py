@@ -205,6 +205,8 @@ def generate_detail(world, cfg, region=None, scale=None, workers=None, log=print
                 log(f"  {done}/{len(jobs)}")
     write_viewer(folder, dict(
         name=name, width=width, height=height, maxZoom=max_zoom, tile=TILE,
-        left=left, top=top, worldWidth=W, worldHeight=H, scale=scale))
+        left=left, top=top, worldWidth=W, worldHeight=H, scale=scale,
+        km=cfg.get("planet_circumference_km", 40075),
+        seedArg=f" --seed {cfg['seed']}" if cfg.get("seed_in_name") else ""))
     log(f"Open {folder / 'viewer.html'}")
     return folder

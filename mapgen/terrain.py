@@ -6,8 +6,8 @@ from .noise import fbm
 from .util import blur, distance, grid, load_mask
 
 
-def plates(w, h, cfg):
-    """Return (mountain uplift, rift) fields from moving plates."""
+def plate_layout(w, h, cfg):
+    """Plate of every pixel, its nearest neighbour and how they move."""
     rng = np.random.default_rng(cfg["seed"])
     n = cfg["plates"]
     x, y = grid(w, h)
@@ -34,7 +34,14 @@ def plates(w, h, cfg):
     norm = np.maximum(np.hypot(nx, ny), 1e-6)
     rel = vel[a] - vel[b]
     closing = (rel[..., 0] * nx + rel[..., 1] * ny) / norm
-    near = np.exp(-((best[1] - best[0]) / (0.028 * w)) ** 2)
+    gap = best[1] - best[0]
+    return a, b, closing, gap, vel
+
+
+def plates(w, h, cfg):
+    """Return (mountain uplift, rift) fields from moving plates."""
+    _, _, closing, gap, _ = plate_layout(w, h, cfg)
+    near = np.exp(-(gap / (0.028 * w)) ** 2)
     uplift = blur(np.clip(closing, 0, 2) / 1.6 * near, 0.003 * w)
     rift = blur(np.clip(-closing, 0, 2) / 2 * near, 0.003 * w)
     return uplift, rift

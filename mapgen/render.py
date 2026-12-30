@@ -5,6 +5,7 @@ from scipy.ndimage import binary_dilation
 
 from .biomes import BIOMES, ID, MAIN, NAMES
 from .noise import fbm, hash3
+from .terrain import plate_layout
 from .textures import paint
 from .util import blur, distance, grid
 
@@ -178,6 +179,45 @@ def decorate(img, cfg):
     return Image.alpha_composite(img, over).convert("RGB")
 
 
+def render_plates(land, cfg, path):
+    """Plates, their motion (arrows) and boundary types."""
+    h, w = land.shape
+    a, _, closing, gap, vel = plate_layout(w, h, cfg)
+    hues = np.random.default_rng(1).integers(90, 215, (len(vel), 3))
+    rgb = hues[a].astype(np.float32)
+    rgb[land] *= 0.7
+    edge = gap < 0.004 * w
+    rgb[edge & (closing > 0.25)] = (205, 45, 35)    # colliding
+    rgb[edge & (closing < -0.25)] = (35, 80, 205)   # separating
+    rgb[edge & (np.abs(closing) <= 0.25)] = (60, 60, 60)
+    rgb[land & binary_dilation(~land)] = (15, 15, 15)
+    img = to_image(rgb)
+    d = ImageDraw.Draw(img)
+    size = w * 0.02
+    for i, (vx, vy) in enumerate(vel):
+        ys, xs = np.nonzero(a == i)
+        if not len(xs):
+            continue
+        angle = xs / w * 2 * np.pi  # circular mean: plates may cross the seam
+        cx = (np.arctan2(np.sin(angle).mean(), np.cos(angle).mean()) % (2 * np.pi)) * w / (2 * np.pi)
+        cy = ys.mean()
+        ex, ey = cx + vx * size, cy + vy * size
+        d.line([cx, cy, ex, ey], fill=(0, 0, 0), width=max(w // 500, 2))
+        heading = np.arctan2(vy, vx)
+        head = [(ex + np.cos(heading + t) * size * 0.3, ey + np.sin(heading + t) * size * 0.3)
+                for t in (2.6, -2.6)]
+        d.polygon([(ex, ey), *head], fill=(0, 0, 0))
+        d.text((cx - 3, cy + 4), str(i + 1), fill=(0, 0, 0))
+    d.rectangle([8, h - 62, 190, h - 8], fill=(245, 238, 220))
+    for row, (color, text) in enumerate((((205, 45, 35), "Colliding (mountains)"),
+                                         ((35, 80, 205), "Separating (rifts)"),
+                                         ((60, 60, 60), "Sliding"))):
+        y = h - 56 + row * 16
+        d.rectangle([14, y, 26, y + 10], fill=color)
+        d.text((32, y), text, fill=(20, 20, 20))
+    img.save(path)
+
+
 def render_world(world, cfg, textures, out):
     """Save every layer of the world map into `out`."""
     land, elev, lakes = world["land"], world["elev"], world["lakes"]
@@ -193,6 +233,7 @@ def render_world(world, cfg, textures, out):
         img.save(out / f"{name}.png")
 
     to_image(elev * 255).save(out / "elevation.png")
+    render_plates(land, cfg, out / "plates.png")
     stops = [-30, -10, 0, 10, 20, 30]
     colors = [(60, 30, 120), (50, 90, 190), (130, 200, 220), (170, 210, 110),
               (245, 180, 60), (190, 40, 35)]

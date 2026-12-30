@@ -15,3 +15,7 @@
 output/**/detail/
 
 __pycache__/
+
+# worlds generated with --seed / --random
+output/Output * seed*/
+output/* comparison.png

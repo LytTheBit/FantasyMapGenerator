@@ -16,4 +16,7 @@ def load_config(path="config.json"):
 
 def output_folder(cfg):
     """output/Output <input file name>, so that every mask keeps its own results."""
-    return Path(cfg["output_dir"]) / f"Output {Path(cfg['land_mask']).stem}"
+    name = f"Output {Path(cfg['land_mask']).stem}"
+    if cfg.get("seed_in_name"):
+        name += f" seed{cfg['seed']}"
+    return Path(cfg["output_dir"]) / name

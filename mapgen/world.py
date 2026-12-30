@@ -1,4 +1,5 @@
 """First pass: the whole planet at base resolution."""
+import json
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +59,8 @@ def generate_world(cfg, width=None, out=None, log=print):
     world = build_world(cfg, width, log)
     out = Path(out or output_folder(cfg))
     out.mkdir(parents=True, exist_ok=True)
+    settings = {k: v for k, v in cfg.items() if k != "seed_in_name"}
+    (out / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
     log("Rendering layers...")
     render_world(world, cfg, load_textures(cfg["texture_dir"]), out)
     log(f"World map saved in {out}")

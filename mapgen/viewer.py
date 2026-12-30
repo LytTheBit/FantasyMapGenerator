@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .biomes import BIOMES, MAIN
 
-LAYERS = ["combined", "biomes", "geography", "elevation", "temperature",
+LAYERS = ["combined", "plates", "biomes", "geography", "elevation", "temperature",
           "temperature_july", "temperature_january", "moisture",
           "moisture_july", "moisture_january"]
 
@@ -44,7 +44,8 @@ button,select{height:34px;min-width:36px;cursor:pointer}
 <div id="bar"><button id="in">+</button><button id="out">&minus;</button>
 <button id="fit">Fit</button><select id="layer"></select>
 <button id="grid">Grid</button><button id="key">Legend</button>
-<button id="pick">Select region</button><span id="info" class="box"></span></div>
+<button id="pick">Select region</button>
+<button id="measure">Measure</button><span id="info" class="box"></span></div>
 <div id="legend" class="box"></div>
 <div id="sel" class="box"><span id="cmd"></span><button id="copy">Copy</button></div>
 <script src="../maps.js"></script>
@@ -54,7 +55,43 @@ const $ = id => document.getElementById(id);
 const c = $("c"), g = c.getContext("2d"), cache = new Map();
 const dpr = () => window.devicePixelRatio || 1;
 let s = 1, ox = 0, oy = 0, drag = null, box = null, picking = false;
-let grid = false, layer = "detail", mouse = null;
+let grid = false, layer = "detail", mouse = null, measuring = false, points = [];
+const radius = M.km / (2 * Math.PI), rad = Math.PI / 180;
+// great-circle distance in km between two map points
+function distance(a, b) {
+  const p1 = lat(a[1]) * rad, p2 = lat(b[1]) * rad;
+  const h = Math.sin((p2 - p1) / 2) ** 2 +
+    Math.cos(p1) * Math.cos(p2) * Math.sin((lon(b[0]) - lon(a[0])) * rad / 2) ** 2;
+  return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+const km = v => v < 10 ? v.toFixed(1) + " km" : Math.round(v).toLocaleString("en") + " km";
+// scale bar: horizontal distance at the latitude of the screen center
+function scaleBar() {
+  const mid = Math.max(-85, Math.min(85, lat((c.height / 2 - oy) / s)));
+  const perPixel = M.km * Math.cos(mid * rad) / M.worldWidth / s;
+  const target = perPixel * 140 * dpr(), unit = 10 ** Math.floor(Math.log10(target));
+  const length = [5, 2, 1].map(k => k * unit).find(v => v <= target);
+  const w = length / perPixel, x = c.width / 2 - w / 2, y = c.height - 24 * dpr();
+  g.fillStyle = "#000b"; g.fillRect(x - 12, y - 24 * dpr(), w + 24, 38 * dpr());
+  g.fillStyle = "#fff"; g.strokeStyle = "#fff"; g.lineWidth = 2 * dpr();
+  g.beginPath(); g.moveTo(x, y - 6 * dpr()); g.lineTo(x, y); g.lineTo(x + w, y);
+  g.lineTo(x + w, y - 6 * dpr()); g.stroke();
+  g.font = 12 * dpr() + "px sans-serif"; g.textAlign = "center";
+  g.fillText(km(length) + " (at lat " + Math.round(mid) + "\u00b0)", c.width / 2, y - 9 * dpr());
+  g.textAlign = "left";
+}
+function ruler() {
+  if (!points.length) return;
+  const end = points[1] || mouse || points[0];
+  const a = [ox + points[0][0] * s, oy + points[0][1] * s];
+  const b = [ox + end[0] * s, oy + end[1] * s];
+  g.strokeStyle = "#ff5050"; g.lineWidth = 3 * dpr();
+  g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
+  g.font = "bold " + 14 * dpr() + "px sans-serif";
+  g.fillStyle = "#fff"; g.shadowColor = "#000"; g.shadowBlur = 4;
+  g.fillText(km(distance(points[0], end)), b[0] + 8, b[1] - 8);
+  g.shadowBlur = 0;
+}
 
 // map pixel <-> degrees (the map may be a region of the planet)
 const lon = px => (M.left + px) / M.worldWidth * 360 - 180;
@@ -140,6 +177,8 @@ function draw() {
   }
   if (box) g.strokeRect(ox + box[0] * s, oy + box[1] * s,
                         (box[2] - box[0]) * s, (box[3] - box[1]) * s);
+  ruler();
+  scaleBar();
   status();
 }
 function status() {
@@ -152,7 +191,7 @@ function command() {
   const y = [box[1], box[3]].map(v => Math.min(M.height, Math.max(0, v))).sort((a, b) => a - b);
   $("cmd").textContent = ["python generate.py --region", lon(x[0]).toFixed(1),
     lat(y[1]).toFixed(1), lon(x[1]).toFixed(1), lat(y[0]).toFixed(1),
-    "--scale", Math.max(30, M.scale * 3)].join(" ");
+    "--scale", Math.max(30, M.scale * 3)].join(" ") + M.seedArg;
   $("sel").style.display = "block";
 }
 function resize() {
@@ -170,7 +209,7 @@ c.addEventListener("pointerdown", e => {
 });
 c.addEventListener("pointermove", e => {
   mouse = toMap(e);
-  if (!drag) return status();
+  if (!drag) return points.length === 1 ? draw() : status();
   const dx = e.clientX - drag.e.clientX, dy = e.clientY - drag.e.clientY;
   if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
   if (drag.select) box = [...drag.from, ...mouse];
@@ -179,7 +218,10 @@ c.addEventListener("pointermove", e => {
 });
 c.addEventListener("pointerup", e => {
   if (drag && drag.select && drag.moved) command();
-  else if (drag && !drag.moved) {
+  else if (drag && !drag.moved && measuring) {
+    if (points.length > 1) points = [];
+    points.push(toMap(e)); draw();
+  } else if (drag && !drag.moved) {
     const [x, y] = toMap(e);
     const r = deeper().find(r => x >= r.x && y >= r.y && x <= r.x + r.w && y <= r.y + r.h);
     if (r) location.href = "../" + r.name + "/viewer.html";
@@ -198,6 +240,11 @@ $("key").onclick = () => { const l = $("legend").style; l.display = l.display ==
 $("pick").onclick = () => {
   picking = !picking; box = null; $("sel").style.display = "none";
   $("pick").textContent = picking ? "Cancel selection" : "Select region";
+  draw();
+};
+$("measure").onclick = () => {
+  measuring = !measuring; points = [];
+  $("measure").textContent = measuring ? "Stop measuring" : "Measure";
   draw();
 };
 $("copy").onclick = () => navigator.clipboard.writeText($("cmd").textContent);

@@ -55,6 +55,18 @@ The region arguments are degrees: `LON_MIN LAT_MIN LON_MAX LAT_MAX` (west and so
 
 Start with a region or with `--detail --scale 3`: the whole planet at x10 is 16000 pixels wide and takes a long time.
 
+## Seeds
+
+```bash
+python generate.py --random 6           # six worlds, one folder each, plus a comparison sheet
+python generate.py --seed 4821          # regenerate one of them
+python generate.py --seed 4821 --detail # then add the detail
+```
+
+With `--seed` or `--random` the folder is `output/Output <mask name> seed<N>/` (ignored by Git). Every folder also holds `plates.png` (tectonic plates) and `settings.json` (the settings used).
+
+In the viewer, the scale bar and `Measure` use `planet_circumference_km` from `config.json` (default 40075, as Earth).
+
 ## Layout
 
 | File | Role |
