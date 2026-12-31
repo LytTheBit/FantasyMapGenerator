@@ -167,10 +167,20 @@ function centre(rings) {
   for (const ring of rings) for (const p of ring) vec(...p).forEach((v, i) => sum[i] += v);
   return [Math.atan2(sum[1], sum[0]) / rad, Math.atan2(sum[2], Math.hypot(sum[0], sum[1])) / rad];
 }
+// Real outlines are in Earth degrees: on another planet the same kilometres span
+// a different angle, so every point is moved along its direction from the centre.
+function rescale(p, from) {
+  const c0 = vec(0, from[1]), v = vec(p[0] - from[0], p[1]);
+  const dot = Math.max(-1, Math.min(1, v[0] * c0[0] + v[1] * c0[1] + v[2] * c0[2]));
+  const side = v.map((n, i) => n - dot * c0[i]), len = Math.hypot(...side);
+  if (len < 1e-12) return c0;
+  const t = Math.acos(dot) * 40075 / M.km;
+  return c0.map((n, i) => n * Math.cos(t) + side[i] / len * Math.sin(t));
+}
 function project(shape) {
   const la0 = shape.from[1] * rad, la1 = shape.at[1] * rad;
   return SHAPES[shape.name].map(ring => ring.map(([lo, la]) => {
-    let [x, y, z] = vec(lo - shape.from[0], la);
+    let [x, y, z] = rescale([lo, la], shape.from);
     // tilt around the east-west axis: latitude of the centre la0 -> la1
     const a = la1 - la0, cs = Math.cos(a), sn = Math.sin(a);
     const cl = Math.cos(la0), sl = Math.sin(la0);

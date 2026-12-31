@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 IGNORED = {"output_dir", "texture_dir", "icons", "grid", "legend", "detail_scale",
-           "seed_in_name", "planet_circumference_km", "land_mask", "mountain_mask",
+           "seed_in_name", "land_mask", "mountain_mask",
            "paint_mask"}
 
 

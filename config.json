@@ -1,14 +1,15 @@
 {
   "seed": 42,
   "width": 1600,
-  "land_mask": "C:\\Users\\Utente\\Downloads\\Mappa\\Test.png",
+  "land_mask": "C:\\Users\\Utente\\Downloads\\Mappa\\Mappa_Harret_Upscaled.png",
   "mountain_mask": null,
-  "paint_mask": null,
+  "planet_circumference_km": 60000,
+  "paint_mask": "C:\\Users\\Utente\\OneDrive\\GitHub\\D&D\\fantasy-map-generator\\output\\paint_template.png",
   "climate_lock_radius_km": 0,
   "output_dir": "output",
   "texture_dir": "textures",
 
-  "plates": 14,
+  "plates": 24,
   "tectonic_strength": 1.0,
   "hills": 0.35,
   "minor_ranges": 40,
