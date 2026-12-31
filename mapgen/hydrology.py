@@ -4,12 +4,22 @@ import heapq
 import numpy as np
 from scipy.ndimage import binary_dilation, label
 
+from . import fast
 from .noise import hash3
 
 
 def flood(elev, land):
     """Priority flood from the sea. Returns (order, downstream, water level)."""
     h, w = elev.shape
+    if fast.njit:
+        visited = (~land).ravel().copy()
+        seeds = np.flatnonzero(((~land) & binary_dilation(land)).ravel())
+        if not seeds.size:
+            seeds = np.array([np.argmin(elev)])
+            visited[seeds] = True
+        order, down, level = fast.flood(elev.ravel().astype(np.float64), visited,
+                                        seeds, w, h)
+        return order, down, level.reshape(h, w).astype(np.float32)
     heights = elev.ravel().tolist()
     visited = bytearray((~land).ravel().astype(np.uint8).tobytes())
     down = [-1] * (h * w)
@@ -40,6 +50,9 @@ def flood(elev, land):
 
 
 def accumulate(order, down, rain):
+    if fast.njit:
+        flow = fast.accumulate(order, down, rain.ravel().astype(np.float64))
+        return flow.astype(np.float32).reshape(rain.shape)
     flow = rain.ravel().tolist()
     for i in reversed(order):
         d = down[i]

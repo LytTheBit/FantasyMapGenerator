@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-PATH_KEYS = ("land_mask", "mountain_mask", "output_dir", "texture_dir")
+PATH_KEYS = ("land_mask", "mountain_mask", "paint_mask", "output_dir", "texture_dir")
 
 
 def load_config(path="config.json"):

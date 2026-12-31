@@ -2,11 +2,12 @@
 import numpy as np
 from PIL import Image, ImageDraw
 
+from . import paint
 from .noise import fbm
 from .util import blur, distance, grid, load_mask
 
 
-def plate_layout(w, h, cfg):
+def plate_layout(w, h, cfg, log=lambda _: None):
     """Plate of every pixel, its nearest neighbour and how they move."""
     rng = np.random.default_rng(cfg["seed"])
     n = cfg["plates"]
@@ -35,12 +36,15 @@ def plate_layout(w, h, cfg):
     rel = vel[a] - vel[b]
     closing = (rel[..., 0] * nx + rel[..., 1] * ny) / norm
     gap = best[1] - best[0]
+    painted = paint.load(cfg, (w, h))
+    if "mountain" in painted:
+        a, b, closing, gap = paint.bend_plates(painted["mountain"], a, b, closing, gap, log)
     return a, b, closing, gap, vel
 
 
-def plates(w, h, cfg):
+def plates(w, h, cfg, log=lambda _: None):
     """Return (mountain uplift, rift) fields from moving plates."""
-    _, _, closing, gap, _ = plate_layout(w, h, cfg)
+    _, _, closing, gap, _ = plate_layout(w, h, cfg, log)
     near = np.exp(-(gap / (0.028 * w)) ** 2)
     uplift = blur(np.clip(closing, 0, 2) / 1.6 * near, 0.003 * w)
     rift = blur(np.clip(-closing, 0, 2) / 2 * near, 0.003 * w)
@@ -75,7 +79,7 @@ def minor_ranges(land, cfg):
     return np.clip(blur(np.array(img) / 255.0, 0.0022 * w) * 1.15, 0, 1)
 
 
-def elevation(land, cfg):
+def elevation(land, cfg, log=lambda _: None):
     """0 = sea level, 1 = highest peaks."""
     h, w = land.shape
     x, y = grid(w, h)
@@ -84,7 +88,7 @@ def elevation(land, cfg):
     coast_fade = np.sqrt(inland)
     hills = fbm(x, y, w, w * 0.07, seed + 3, 6)
     ridges = (1 - np.abs(2 * fbm(x, y, w, w * 0.045, seed + 4) - 1)) ** 2
-    uplift, rift = plates(w, h, cfg)
+    uplift, rift = plates(w, h, cfg, log)
 
     elev = 0.04 + 0.18 * inland + cfg["hills"] * 0.55 * hills * coast_fade
     elev += cfg["tectonic_strength"] * uplift * (0.12 + 0.95 * ridges ** 1.6) * coast_fade

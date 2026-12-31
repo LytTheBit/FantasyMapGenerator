@@ -69,6 +69,41 @@ With `--seed` or `--random` the folder is `output/Output <mask name> seed<N>/` (
 
 In the viewer, the scale bar and `Measure` use `planet_circumference_km` from `config.json` (default 40075, as Earth).
 
+## Manual painting
+
+```bash
+python generate.py --paint-template   # creates paint_template.png and lists the colors
+```
+
+Paint over a copy of the template (or on a transparent image of the same ratio), then set `paint_mask` in `config.json`.
+
+| Color | Feature | Color | Feature |
+|---|---|---|---|
+| `#FF0000` | mountains | `#00FF00` | forest |
+| `#0000FF` | river (thin line ending in the sea or a painted lake) | `#008000` | jungle |
+| `#00FFFF` | lake | `#FF8000` | grassland |
+| `#FFFF00` | desert | `#804000` | savanna |
+| `#FF00FF` | steppe | `#000080` | taiga |
+| `#8000FF` | tundra | | |
+
+Mountains close to a plate boundary bend it locally; far from one they are treated as an old range. Rivers, lakes and climate are recomputed, and `changes.png` highlights what differs from the unpainted world. `climate_lock_radius_km` (0 = off) keeps the climate unchanged far from your edits.
+
+## Speed, cache and tests
+
+Install `numba` for much faster generation (optional). The world and its minor rivers are cached in `cache/` inside each output folder; `--no-cache` recomputes them.
+
+```bash
+python -m unittest discover tests
+```
+
+## Winds, notes and images
+
+`winds_july.png` and `winds_january.png` show the prevailing winds. In the viewer you can add notes (click one to edit it) and save and load them as JSON: keep a saved file, because browser storage can be cleared. `Export PNG` needs the map opened with:
+
+```bash
+python generate.py --view
+```
+
 ## Layout
 
 | File | Role |
@@ -82,6 +117,9 @@ In the viewer, the scale bar and `Measure` use `planet_circumference_km` from `c
 | `mapgen/world.py` | World pipeline and erosion |
 | `mapgen/detail.py` | Zoom levels, tiles, minor rivers |
 | `mapgen/viewer.py` | HTML viewer |
+| `mapgen/paint.py` | Manual painting |
+| `mapgen/cache.py`, `mapgen/fast.py` | Cache and compiled kernels |
+| `tests/` | Automated checks |
 
 ## Main settings
 

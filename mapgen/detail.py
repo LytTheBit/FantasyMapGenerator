@@ -9,6 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import binary_dilation, maximum_filter
 
+from . import cache
 from .biomes import ID, classify, refine
 from .config import output_folder
 from .hydrology import accumulate, flood, segments
@@ -54,10 +55,12 @@ class Detail:
         relief = 0.02 + 0.45 * np.clip(base - 0.2, 0, 0.5)
         elev = base + (ridges - 0.55) * relief + n(2.5, 52, 5) * (0.015 + relief * 0.25)
         if hills:  # small local ranges, too little to show on the world map
-            area = np.clip((n(22, 53, 4) + 0.5 - 0.6) * 6, 0, 1)
-            crest = (1 - np.abs(2 * n(7, 54, 5))) ** 5
+            area = np.clip((n(30, 53, 3) + 0.5 - 0.52) * 5, 0, 1)
+            # crests follow a contour line of smooth noise: long winding chains
+            spine = np.clip(1 - np.abs(n(18, 54, 2) + n(3, 55, 3) * 0.12) / 0.055, 0, 1)
+            crest = spine ** 0.8 * (0.65 + 0.7 * (n(2.5, 56, 4) + 0.5))
             inland = np.clip((coast - 0.75) * 4, 0, 1)
-            elev = elev + 0.36 * area * crest * inland
+            elev = elev + 0.33 * area * crest * inland
         return land, lake, np.where(land, np.clip(elev, 0.01, 1), 0).astype(np.float32), coast
 
     def climate(self, x, y, px):
@@ -92,6 +95,30 @@ def river_network(world, detail, cfg, log):
                     1 / k, cfg["seed"])
 
 
+def local_creeks(world, detail, cfg, box, scale, log):
+    """Extra tributaries for deep zooms, computed on the region alone."""
+    x0, y0, x1, y1 = box  # base-map coordinates
+    k = min(scale / 4, (3_000_000 / max((x1 - x0) * (y1 - y0), 1)) ** 0.5)
+    if k <= cfg["hydro_scale"] * 1.5:
+        return None
+    w, h = int((x1 - x0) * k), int((y1 - y0) * k)
+    log(f"Local creeks on a {w}x{h} grid...")
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    x, y = x0 + (x + 0.5) / k, y0 + (y + 0.5) / k
+    land, lake, elev, _ = detail.shape(x, y, 1 / k)
+    drains = land.copy()
+    drains[[0, -1], :] = False  # water leaves the region through its border
+    drains[:, [0, -1]] = False
+    order, down, _ = flood(elev, drains)
+    flow = accumulate(order, down, (sample(detail.fields["moist"], x, y) ** 2 + 0.02) / k ** 2)
+    big = world["major_flow"] * cfg["minor_river_ratio"]
+    segs = segments(flow, down, drains & ~lake, big * 0.12, 1 / k, cfg["seed"])
+    segs = segs[segs[:, 4] < big]  # larger ones already come from the world grid
+    segs[:, [0, 2]] += x0
+    segs[:, [1, 3]] += y0
+    return segs
+
+
 def render_tile(job):
     detail, textures, segs, major, scale, left, top, path = job
     cfg, size = detail.cfg, TILE + 2 * MARGIN
@@ -100,7 +127,8 @@ def render_tile(job):
     x, y = (ix + 0.5).astype(np.float32) / scale, (iy + 0.5).astype(np.float32) / scale
     px = 1 / scale
     # level of detail: far levels keep only large rivers and mountains
-    segs = segs[segs[:, 4] >= major * np.clip(0.08 * (8 / scale) ** 1.7, 0.02, 1.2)]
+    smallest = 0.008 if scale >= 16 else 0.02
+    segs = segs[segs[:, 4] >= major * np.clip(0.08 * (8 / scale) ** 1.7, smallest, 1.2)]
 
     def sea_depth():
         noise = fbm(x, y, detail.w, detail.w * 0.03, cfg["seed"] + 31, 5, 2 * px)
@@ -167,11 +195,21 @@ def _job(args):
     render_tile(_SHARED["data"] + args)
 
 
-def generate_detail(world, cfg, region=None, scale=None, workers=None, log=print):
+def generate_detail(world, cfg, region=None, scale=None, workers=None, log=print, use_cache=True):
     """region = (lon_min, lat_min, lon_max, lat_max), or None for the planet."""
     scale = scale or cfg["detail_scale"]
     detail = Detail(world, cfg)
-    segs = river_network(world, detail, cfg, log)
+    base = output_folder(cfg)
+    path = base / "cache" / "rivers.npz"
+    key = cache.key(cfg, world.get("key"), "rivers")
+    stored = cache.load(path, key) if use_cache else None
+    if stored:
+        segs = stored["segs"]
+        log("Minor rivers loaded from cache")
+    else:
+        segs = river_network(world, detail, cfg, log)
+        if use_cache:
+            cache.save(path, key, {"segs": segs})
     W, H = int(detail.w * scale), int(detail.h * scale)
     if region:
         lon0, lat0, lon1, lat1 = region
@@ -187,7 +225,11 @@ def generate_detail(world, cfg, region=None, scale=None, workers=None, log=print
     left, top = left // align * align, top // align * align
     width, height = right - left, bottom - top
 
-    base = output_folder(cfg)
+    creeks = local_creeks(world, detail, cfg, (left / scale, top / scale, right / scale,
+                                               bottom / scale), scale, log) if region else None
+    if creeks is not None:
+        segs = np.concatenate([segs, creeks])
+
     folder = base / "detail" / name
     shutil.rmtree(folder, ignore_errors=True)
     jobs = []

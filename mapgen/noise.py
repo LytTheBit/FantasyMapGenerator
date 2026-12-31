@@ -5,6 +5,8 @@ perfectly. x wraps around the world (noise is sampled on a cylinder).
 """
 import numpy as np
 
+from . import fast
+
 
 def hash3(ix, iy, iz, seed):
     h = (ix.astype(np.uint32) * np.uint32(374761393)
@@ -16,6 +18,11 @@ def hash3(ix, iy, iz, seed):
 
 
 def _value(px, py, pz, seed):
+    if fast.njit:
+        px, py, pz = np.broadcast_arrays(px, py, pz)
+        term = (seed * 3266489917) & 0xFFFFFFFF
+        return fast.value(np.ascontiguousarray(px).ravel(), np.ascontiguousarray(py).ravel(),
+                          np.ascontiguousarray(pz).ravel(), term).reshape(px.shape)
     fx, fy, fz = np.floor(px), np.floor(py), np.floor(pz)
     ix, iy, iz = fx.astype(np.int32), fy.astype(np.int32), fz.astype(np.int32)
     tx, ty, tz = px - fx, py - fy, pz - fz

@@ -1,6 +1,7 @@
 """Small Tkinter interface: sliders, fast preview and full renders."""
 import json
 import queue
+import random
 import tempfile
 import threading
 import tkinter as tk
@@ -18,7 +19,7 @@ SLIDERS = [("seed", 0, 999, 1), ("plates", 4, 30, 1), ("tectonic_strength", 0, 2
            ("pole_temp", -50, 10, 1), ("rainfall", 0.3, 2, 0.05),
            ("moisture_reach", 0.05, 0.6, 0.01), ("season_shift", 0, 20, 1),
            ("river_threshold", 0.00005, 0.002, 0.00005), ("coast_roughness", 0, 2, 0.1)]
-LAYERS = ["combined", "biomes", "geography", "elevation", "temperature",
+LAYERS = ["combined", "plates", "winds_july", "winds_january", "changes", "biomes", "geography", "elevation", "temperature",
           "temperature_july", "temperature_january", "moisture",
           "moisture_july", "moisture_january"]
 PREVIEW = 800
@@ -37,7 +38,9 @@ class App:
             var = self.vars[name] = tk.DoubleVar(value=self.cfg.get(name, 40))
             tk.Scale(side, label=name, variable=var, from_=lo, to=hi,
                      resolution=step, orient="horizontal", length=230).pack()
-        for text, command in (("Load mask...", self.pick_mask), ("Preview", self.preview),
+        for text, command in (("Load mask...", self.pick_mask), ("Load painting...", self.pick_paint),
+                              ("Remove painting", self.drop_paint),
+                              ("Random seed", self.random_seed), ("Preview", self.preview),
                               ("Render world", self.full),
                               ("Render detailed planet", self.detail),
                               ("Save settings", self.save)):
@@ -106,6 +109,20 @@ class App:
             self.cfg["land_mask"] = path
             self.preview()
 
+    def pick_paint(self):
+        path = filedialog.askopenfilename(filetypes=[("Images", "*.png")])
+        if path:
+            self.cfg["paint_mask"] = path
+            self.preview()
+
+    def drop_paint(self):
+        self.cfg["paint_mask"] = None
+        self.preview()
+
+    def random_seed(self):
+        self.vars["seed"].set(random.randrange(1000))
+        self.preview()
+
     def save(self):
         file = Path(__file__).with_name("config.json")
         data = json.loads(file.read_text(encoding="utf-8"))
@@ -113,6 +130,7 @@ class App:
         mask = Path(self.cfg["land_mask"])
         data["land_mask"] = str(mask.relative_to(file.parent.resolve())
                                 if mask.is_relative_to(file.parent.resolve()) else mask)
+        data["paint_mask"] = self.cfg.get("paint_mask")
         file.write_text(json.dumps(data, indent=2), encoding="utf-8")
         self.messages.put("Settings saved")
 

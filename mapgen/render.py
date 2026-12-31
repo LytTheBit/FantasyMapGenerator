@@ -4,6 +4,7 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import binary_dilation
 
 from .biomes import BIOMES, ID, MAIN, NAMES
+from .climate import wind_wobble
 from .noise import fbm, hash3
 from .terrain import plate_layout
 from .textures import paint
@@ -297,6 +298,44 @@ def render_plates(land, cfg, path):
     img.save(path)
 
 
+def render_winds(land, cfg, path, month):
+    """Prevailing surface winds as short streamlines. month = 'july' or 'january'."""
+    h, w = land.shape
+    sign = 1 if month == "july" else -1
+    lat = 90 - (np.arange(h) + 0.5) / h * 180
+    belts = lat[:, None] - sign * cfg["season_shift"] + wind_wobble(w, h, cfg["seed"])
+    a = np.abs(belts)
+    # trades blow west and towards the equator, westerlies east and poleward
+    east = np.where((a >= 30) & (a < 60), 1.0, -1.0)
+    north = np.where((a >= 30) & (a < 60), np.sign(belts), -np.sign(belts)) * 0.45
+    u, v = blur(east, w * 0.012), blur(-north, w * 0.012)  # v points down the image
+    rgb = np.where(land[..., None], (172, 166, 140), (62, 96, 132)).astype(np.float32)
+    rgb[land & binary_dilation(~land)] = (50, 45, 40)
+    img = to_image(rgb)
+    d = ImageDraw.Draw(img)
+    step = max(w // 28, 8)
+    for y0 in range(step // 2, h, step):
+        for x0 in range(step // 2, w, step):
+            x, y, points = float(x0), float(y0), []
+            for _ in range(10):
+                points.append((x, y))
+                ix, iy = int(x) % w, int(np.clip(y, 0, h - 1))
+                x += u[iy, ix] * step * 0.085
+                y += v[iy, ix] * step * 0.085
+            band = a[min(y0, h - 1), x0]
+            color = (255, 214, 120) if band < 30 else (190, 235, 255) if band >= 60 else (255, 255, 255)
+            d.line(points, fill=color, width=max(w // 800, 1), joint="curve")
+            heading = np.arctan2(points[-1][1] - points[-3][1], points[-1][0] - points[-3][0])
+            tip, size = points[-1], step * 0.22
+            d.polygon([tip] + [(tip[0] + np.cos(heading + t) * size, tip[1] + np.sin(heading + t) * size)
+                               for t in (2.6, -2.6)], fill=color)
+    d.rectangle([8, h - 62, 240, h - 8], fill=(20, 25, 35))
+    d.text((16, h - 56), f"Winds in {month.capitalize()}", fill=(255, 255, 255))
+    d.text((16, h - 40), "Yellow: trade winds  White: westerlies", fill=(220, 220, 220))
+    d.text((16, h - 26), "Blue: polar winds", fill=(220, 220, 220))
+    img.save(path)
+
+
 def render_world(world, cfg, textures, out):
     """Save every layer of the world map into `out`."""
     land, elev, lakes = world["land"], world["elev"], world["lakes"]
@@ -313,6 +352,8 @@ def render_world(world, cfg, textures, out):
 
     to_image(elev * 255).save(out / "elevation.png")
     render_plates(land, cfg, out / "plates.png")
+    for month in ("july", "january"):
+        render_winds(land, cfg, out / f"winds_{month}.png", month)
     stops = [-30, -10, 0, 10, 20, 30]
     colors = [(60, 30, 120), (50, 90, 190), (130, 200, 220), (170, 210, 110),
               (245, 180, 60), (190, 40, 35)]

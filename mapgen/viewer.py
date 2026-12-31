@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .biomes import BIOMES, MAIN
 
-LAYERS = ["combined", "plates", "biomes", "geography", "elevation", "temperature",
+LAYERS = ["combined", "plates", "winds_july", "winds_january", "changes", "biomes", "geography", "elevation", "temperature",
           "temperature_july", "temperature_january", "moisture",
           "moisture_july", "moisture_january"]
 
@@ -48,7 +48,9 @@ button,select{height:34px;min-width:36px;cursor:pointer}
 <button id="grid">Grid</button><button id="key">Legend</button>
 <button id="pick">Select region</button>
 <button id="measure">Measure</button>
-<button id="icons">Hide icons</button><select id="shapes"></select><span id="info" class="box"></span></div>
+<button id="icons">Hide icons</button><button id="note">Add note</button>
+<button id="save">Save notes</button><button id="load">Load notes</button>
+<button id="png">Export PNG</button><input id="file" type="file" accept=".json" hidden><select id="shapes"></select><span id="info" class="box"></span></div>
 <div id="legend" class="box"></div>
 <div id="sel" class="box"><span id="cmd"></span><button id="copy">Copy</button></div>
 <script src="../maps.js"></script>
@@ -199,6 +201,43 @@ function drawShapes() {
 }
 const shapeAt = e => [...placed].reverse().find(p =>
   g.isPointInPath(outline(p), e.clientX * dpr(), e.clientY * dpr()));
+// Notes: stored by longitude and latitude, shared by all the maps of this world.
+const NOTES_KEY = "notes:" + location.pathname.split("/detail/")[0];
+let notes = [], noting = false;
+try { notes = JSON.parse(localStorage.getItem(NOTES_KEY)) || []; } catch (e) {}
+function keepNotes() {
+  try { localStorage.setItem(NOTES_KEY, JSON.stringify(notes)); } catch (e) {}
+  draw();
+}
+const notePos = n => [ox + pxOfLon(n.lon) * s, oy + pyOfLat(n.lat) * s];
+const noteAt = e => notes.find(n => {
+  const p = notePos(n);
+  return Math.hypot(p[0] - e.clientX * dpr(), p[1] - e.clientY * dpr()) < 10 * dpr();
+});
+function addNote(e) {
+  const [x, y] = toMap(e), text = prompt("Note text:");
+  if (text) { notes.push({lon: lon(x), lat: lat(y), text: text}); keepNotes(); }
+}
+function editNote(note) {
+  const text = prompt("Edit the note (leave empty to delete it):", note.text);
+  if (text === null) return;
+  if (text) note.text = text; else notes = notes.filter(n => n !== note);
+  keepNotes();
+}
+function drawNotes() {
+  g.font = "bold " + 13 * dpr() + "px sans-serif";
+  for (const n of notes) {
+    const [x, y] = notePos(n);
+    g.beginPath(); g.arc(x, y, 6 * dpr(), 0, 7);
+    g.fillStyle = "#e53935"; g.fill(); g.lineWidth = 2 * dpr(); g.strokeStyle = "#fff"; g.stroke();
+    g.save(); g.fillStyle = "#fff"; g.shadowColor = "#000"; g.shadowBlur = 4;
+    g.fillText(n.text, x + 10 * dpr(), y + 4 * dpr()); g.restore();
+  }
+}
+function download(name, href) {
+  const a = document.createElement("a");
+  a.download = name; a.href = href; a.click();
+}
 // outlines of more detailed maps inside this one (click to open them)
 function deeper() {
   const k = m => M.worldWidth / m.worldWidth;
@@ -230,6 +269,7 @@ function draw() {
   if (box) g.strokeRect(ox + box[0] * s, oy + box[1] * s,
                         (box[2] - box[0]) * s, (box[3] - box[1]) * s);
   drawShapes();
+  drawNotes();
   ruler();
   scaleBar();
   status();
@@ -258,7 +298,7 @@ c.addEventListener("wheel", e => {
 }, {passive: false});
 c.addEventListener("pointerdown", e => {
   drag = {e: e, from: toMap(e), moved: false, select: picking || e.shiftKey};
-  if (!drag.select && !measuring) drag.shape = shapeAt(e);
+  if (!drag.select && !measuring && !noting) drag.shape = shapeAt(e);
   c.setPointerCapture(e.pointerId);
 });
 c.addEventListener("pointermove", e => {
@@ -277,6 +317,8 @@ c.addEventListener("pointermove", e => {
 });
 c.addEventListener("pointerup", e => {
   if (drag && drag.select && drag.moved) command();
+  else if (drag && !drag.moved && noteAt(e)) editNote(noteAt(e));
+  else if (drag && !drag.moved && noting) addNote(e);
   else if (drag && !drag.moved && measuring) {
     if (points.length > 1) points = [];
     points.push(toMap(e)); draw();
@@ -321,6 +363,27 @@ $("icons").onclick = () => {
   showIcons = !showIcons;
   $("icons").textContent = showIcons ? "Hide icons" : "Show icons";
   draw();
+};
+$("note").onclick = () => {
+  noting = !noting;
+  $("note").textContent = noting ? "Stop adding" : "Add note";
+};
+$("save").onclick = () => download("notes.json",
+  "data:application/json," + encodeURIComponent(JSON.stringify(notes, null, 1)));
+$("load").onclick = () => $("file").click();
+$("file").onchange = async e => {
+  try {
+    const data = JSON.parse(await e.target.files[0].text());
+    notes = data.filter(n => isFinite(n.lon) && isFinite(n.lat) && n.text);
+    keepNotes();
+  } catch (error) { alert("Not a notes file"); }
+  e.target.value = "";
+};
+$("png").onclick = () => {
+  try { download(M.name + ".png", c.toDataURL("image/png")); }
+  catch (error) {
+    alert("The browser blocks exporting from a local file. Run: python generate.py --view");
+  }
 };
 $("measure").onclick = () => {
   measuring = !measuring; points = [];

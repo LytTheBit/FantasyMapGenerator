@@ -3,10 +3,12 @@
   "width": 1600,
   "land_mask": "C:\\Users\\Utente\\Downloads\\Mappa\\Test.png",
   "mountain_mask": null,
+  "paint_mask": null,
+  "climate_lock_radius_km": 0,
   "output_dir": "output",
   "texture_dir": "textures",
 
-  "plates": 24,
+  "plates": 14,
   "tectonic_strength": 1.0,
   "hills": 0.35,
   "minor_ranges": 40,

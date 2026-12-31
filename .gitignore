@@ -19,3 +19,7 @@ __pycache__/
 # worlds generated with --seed / --random
 output/Output * seed*/
 output/* comparison.png
+
+# computed data, rebuilt automatically
+output/**/cache/
+output/paint_template.png

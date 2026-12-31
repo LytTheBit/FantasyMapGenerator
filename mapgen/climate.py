@@ -24,22 +24,29 @@ def advect(land, elev, lat, cfg):
     """Humid air carried by the prevailing winds for a given latitude layout."""
     h, w = land.shape
     step = 1 / (w * cfg["moisture_reach"])
+    lat = np.broadcast_to(lat[:, None] if lat.ndim == 1 else lat, (h, w))
     eastward = (np.abs(lat) >= 30) & (np.abs(lat) < 60)
     rows = np.arange(h)
     air = np.full(h, 0.7, np.float32)
     prev = elev[:, 0].copy()
     rain = np.zeros((h, w), np.float32)
     for i in range(2 * w):  # two laps: the first one warms up the system
-        col = np.where(eastward, i % w, (w - 1 - i) % w)
+        col = np.where(eastward[rows, i % w], i % w, (w - 1 - i) % w)
         on_land = land[rows, col]
         height = elev[rows, col]
         climb = np.clip(height - prev, 0, None)
-        lost = air * np.clip(step * 0.7 + climb * 2.5, 0, 1)
+        lost = air * np.clip(step * 0.7 + climb * 4, 0, 1)
         air = np.where(on_land, air - lost, air + (1 - air) * min(step * 6, 1))
         if i >= w:
             rain[rows, col] = np.where(on_land, air, 1)
         prev = height
     return blur(rain, (0.015 * w, 0.006 * w))
+
+
+def wind_wobble(w, h, seed):
+    """Degrees of latitude by which the wind belts meander."""
+    x, y = grid(w, h)
+    return (fbm(x, y, w, w * 0.22, seed + 14, 3) - 0.5) * 22
 
 
 def climate(land, elev, cfg):
@@ -60,12 +67,14 @@ def climate(land, elev, cfg):
     swing = swing * np.sin(np.radians(lat))[:, None] * 1.3
 
     speckle = (fbm(x, y, w, w * 0.06, seed + 6) - 0.5) * 0.25
+    speckle += (fbm(x, y, w, w * 0.16, seed + 13, 4) - 0.5) * 0.3
+    wobble = wind_wobble(w, h, seed)
     moist = {}
     for name, sign in (("july", 1), ("january", -1)):
-        shifted = lat - sign * cfg["season_shift"]
+        shifted = lat[:, None] - sign * cfg["season_shift"] + wobble
         rain = advect(land, elev, shifted, cfg)
         band = np.interp(np.abs(shifted), [0, 12, 27, 45, 65, 90],
-                         [1.4, 1.05, 0.4, 1.05, 0.85, 0.4])[:, None]
+                         [1.4, 1.05, 0.4, 1.05, 0.85, 0.4])
         # monsoon: tropical coasts of the summer hemisphere get extra rain
         summer = (np.clip(sign * lat / 10, 0, 1)
                   * np.clip(1 - np.abs(np.abs(lat) - 18) / 18, 0, 1))[:, None]
